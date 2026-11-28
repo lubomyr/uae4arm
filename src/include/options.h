@@ -291,6 +291,7 @@ struct uae_prefs {
 	struct apmode gfx_apmode[2];
   int gfx_resolution;
  	int gfx_vresolution;
+	int gfx_ycenter; /* 0 = off, 1 = simple, 2 = smart, as WinUAE's gfx_center_vertical */
 	int color_mode;
 
   bool immediate_blits;

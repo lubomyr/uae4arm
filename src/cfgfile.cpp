@@ -46,6 +46,7 @@ static const TCHAR *linemode[] = {
 	_T("none"),
 	_T("double"),
 	0 };
+static const TCHAR *centermode1[] = { _T("none"), _T("simple"), _T("smart"), 0 };
 static const TCHAR *speedmode[] = { _T("max"), _T("real"), 0 };
 static const TCHAR *soundmode1[] = { _T("none"), _T("interrupts"), _T("normal"), _T("exact"), 0 };
 static const TCHAR *soundmode2[] = { _T("none"), _T("interrupts"), _T("good"), _T("best"), 0 };
@@ -1149,6 +1150,7 @@ static void cfgfile_save_options (struct zfile *f, struct uae_prefs *p, int type
   cfgfile_write_bool (f, _T("gfx_lores"), p->gfx_resolution == 0);
   cfgfile_write_str (f, _T("gfx_resolution"), lorestype1[p->gfx_resolution]);
 	cfgfile_write_str (f, _T("gfx_linemode"), p->gfx_vresolution > 0 ? linemode[1] : linemode[0]);
+	cfgfile_write_str (f, _T("gfx_center_vertical"), centermode1[p->gfx_ycenter]);
 
   cfgfile_write_bool (f, _T("immediate_blits"), p->immediate_blits);
 	cfgfile_dwrite_str (f, _T("waiting_blits"), waitblits[p->waiting_blits]);
@@ -1844,6 +1846,8 @@ static int cfgfile_parse_host (struct uae_prefs *p, TCHAR *option, TCHAR *value)
 		return 1;
 	}
 
+	if (cfgfile_strval (option, value, _T("gfx_center_vertical"), &p->gfx_ycenter, centermode1, 0))
+		return 1;
 	if (_tcscmp (option, _T("gfx_linemode")) == 0) {
 		int v = 0;
 		p->gfx_vresolution = VRES_DOUBLE;
@@ -4230,6 +4234,7 @@ void default_prefs (struct uae_prefs *p, bool reset, int type)
   p->gfx_resolution = RES_LORES;
 #endif
 	p->gfx_vresolution = VRES_NONDOUBLE;
+	p->gfx_ycenter = 0;
 
   p->immediate_blits = 0;
 	p->waiting_blits = 0;

@@ -793,8 +793,10 @@ int check_prefs_changed_gfx (void)
   if (currprefs.leds_on_screen != changed_prefs.leds_on_screen ||
 	    currprefs.leds_on_screen_mask[0] != changed_prefs.leds_on_screen_mask[0] ||
 	    currprefs.leds_on_screen_mask[1] != changed_prefs.leds_on_screen_mask[1] ||
-      currprefs.gfx_monitor.gfx_size.y != changed_prefs.gfx_monitor.gfx_size.y)	
+      currprefs.gfx_monitor.gfx_size.y != changed_prefs.gfx_monitor.gfx_size.y ||
+      currprefs.gfx_ycenter != changed_prefs.gfx_ycenter)
   {
+    currprefs.gfx_ycenter = changed_prefs.gfx_ycenter;
     currprefs.leds_on_screen = changed_prefs.leds_on_screen;
 		currprefs.leds_on_screen_mask[0] = changed_prefs.leds_on_screen_mask[0];
 		currprefs.leds_on_screen_mask[1] = changed_prefs.leds_on_screen_mask[1];

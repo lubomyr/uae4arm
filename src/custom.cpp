@@ -309,6 +309,11 @@ enum diw_states
 };
 
 static int plffirstline, plflastline;
+
+/* The first and the last line with bitplanes shown, in this frame and in the
+   last one whole, for the vertical centering (drawing.cpp center_image). */
+static int plffirstline_total = 30000, plflastline_total = -1;
+int plffirstline_prev = -1, plflastline_prev = -1;
 static int plfstrt, plfstop;
 static int sprite_minx;
 static int last_decide_line_hpos;
@@ -3324,6 +3329,12 @@ static void finish_decisions (void)
 	finish_final_fetch ();
 	
 	record_color_change2 (hsyncstartpos, 0xffff, 0);
+	if (thisline_decision.plfleft >= 0 && thisline_decision.nr_planes > 0) {
+		if (vpos < plffirstline_total)
+			plffirstline_total = vpos;
+		if (vpos > plflastline_total)
+			plflastline_total = vpos;
+	}
   if (thisline_decision.plfleft >= 0 && thisline_decision.plflinelen < 0) {
 	  thisline_decision.plfright = thisline_decision.plfleft;
 	  thisline_decision.plflinelen = 0;
@@ -6477,6 +6488,15 @@ static void vsync_handler_pre (void)
 #ifdef PICASSO96
   rtg_vsync ();
 #endif
+
+	/* A frame drawn whole (not skipped) with any bitplanes: its lines are
+	   where the picture is. Without them it is left where it was. */
+	if (plflastline_total >= plffirstline_total) {
+		plffirstline_prev = plffirstline_total;
+		plflastline_prev = plflastline_total;
+	}
+	plffirstline_total = 30000;
+	plflastline_total = -1;
 
 	if (!vsync_rendered) {
 		frame_time_t start, end;

@@ -160,6 +160,7 @@ static int native2amiga_line_map_height;
 static uae_u8 **row_map;
 static uae_u8 row_tmp[MAX_PIXELS_PER_LINE * 32 / 8];
 static int max_drawn_amiga_line;
+extern int plffirstline_prev, plflastline_prev;
 
 /* line_draw_funcs: pfield_do_linetoscr, pfield_do_fill_line, decode_ham */
 typedef void (*line_draw_func)(int, int, int);
@@ -2128,6 +2129,33 @@ static void center_image (void)
 	max_drawn_amiga_line_tmp >>= linedbl;
 
 	thisframe_y_adjust = minfirstline + currprefs.gfx_monitor.gfx_size.y;
+
+	/* Vertical centering, WinUAE's "smart" one: the lines with bitplanes of
+	   the last frame are put in the middle of the screen, or from its top when
+	   they do not fit. While they still fit where the screen is, it stays, so
+	   that a screen dragged down or a fade does not move it. Vert. offset is
+	   added as a fine adjustment. */
+	static int prev_y_center = -1;
+	if (!currprefs.gfx_ycenter) {
+		prev_y_center = -1;
+	} else {
+		int first = plffirstline_prev, last = plflastline_prev + 1;
+		int h = max_drawn_amiga_line_tmp;
+		if (first >= 0 && last > first && h > 0) {
+			int y = first;
+			if (last - first < h)
+				y = first - (h - (last - first)) / 2;
+			if (prev_y_center >= 0 && y != prev_y_center
+			    && prev_y_center <= first && prev_y_center + h >= last
+			    && (last - first < h))
+				y = prev_y_center;
+			if (y < minfirstline)
+				y = minfirstline;
+			prev_y_center = y;
+		}
+		if (prev_y_center >= 0)
+			thisframe_y_adjust = prev_y_center + currprefs.gfx_monitor.gfx_size.y - OFFSET_Y_ADJUST;
+	}
 
 	/* Make sure the value makes sense */
 	if (thisframe_y_adjust + max_drawn_amiga_line_tmp > maxvpos + maxvpos / 2)

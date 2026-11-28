@@ -44,6 +44,7 @@ static gcn::Label* lblVertPosInfo;
 static gcn::Slider* sldVertPos;
 static gcn::UaeCheckBox* chkLineDbl;
 static gcn::UaeCheckBox* chkFrameskip;
+static gcn::UaeCheckBox* chkVertCenter;
 #ifdef ANDROIDSDL
 // keepAspectRatio: 0 = the whole screen, 1 = 4:3 (narrower modes keep their
 // own shape), 2 = each mode in its own shape (pandora_gfx.cpp screen_shape)
@@ -113,6 +114,7 @@ static void RefreshPanelDisplay(void)
   
   chkLineDbl->setSelected(workprefs.gfx_vresolution != VRES_NONDOUBLE);
   chkFrameskip->setSelected(workprefs.gfx_framerate);
+  chkVertCenter->setSelected(workprefs.gfx_ycenter != 0);
 #ifdef ANDROIDSDL
   cboScreenRatio->setSelected(std::min(std::max(workprefs.keepAspectRatio, 0), 2));
   chkExternalMonitor->setSelected(workprefs.externalMonitor != 0);
@@ -184,6 +186,9 @@ class AmigaScreenActionListener : public gcn::ActionListener
 
       } else if (actionEvent.getSource() == chkLineDbl) {
         workprefs.gfx_vresolution = chkLineDbl->isSelected() ? VRES_DOUBLE : VRES_NONDOUBLE;
+
+      } else if (actionEvent.getSource() == chkVertCenter) {
+        workprefs.gfx_ycenter = chkVertCenter->isSelected() ? 2 : 0;
 
       }
 #ifdef ANDROIDSDL
@@ -279,6 +284,10 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
 	chkFrameskip = new gcn::UaeCheckBox("Frameskip");
   chkFrameskip->addActionListener(amigaScreenActionListener);
 
+  chkVertCenter = new gcn::UaeCheckBox("Center vertically");
+  chkVertCenter->setId("VertCenter");
+  chkVertCenter->addActionListener(amigaScreenActionListener);
+
 #ifdef ANDROIDSDL
   lblScreenRatio = new gcn::Label("Screen ratio:");
   cboScreenRatio = new gcn::UaeDropDown(&screenRatioList);
@@ -330,6 +339,7 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
   posY += chkAspect->getHeight() + DISTANCE_NEXT_Y;
 #endif
   category.panel->add(chkLineDbl, DISTANCE_BORDER, posY);
+  category.panel->add(chkVertCenter, DISTANCE_BORDER + 230, posY);
   posY += chkLineDbl->getHeight() + DISTANCE_NEXT_Y;
   category.panel->add(chkFrameskip, DISTANCE_BORDER, posY);
 #ifdef ANDROIDSDL
@@ -376,6 +386,7 @@ void ExitPanelDisplay(const struct _ConfigCategory& category)
   lblExternalMonitor = NULL;
 #endif
   delete chkFrameskip;
+  delete chkVertCenter;
 #if defined(RASPBERRY) && !defined(USE_SDL2)
   delete lblFSRatio;
   delete sldFSRatio;
@@ -395,6 +406,8 @@ bool HelpPanelDisplay(std::vector<std::string> &helptext)
   helptext.push_back("value for \"Width\" lower than 640, you will only see half of the pixels.");
   helptext.push_back(" ");
   helptext.push_back("With \"Vert. offset\" you can adjust the position of the first drawn line of the Amiga screen.");
+  helptext.push_back("\"Center vertically\" puts the lines the Amiga shows in the middle of the screen by itself, whatever the");
+  helptext.push_back("Overscan prefs; \"Vert. offset\" then moves it from there.");
   helptext.push_back(" ");
 #if defined(RASPBERRY) && !defined(USE_SDL2)
   helptext.push_back("Activate \"4/3 ratio shrink\" to force display to this aspect ratio.");
