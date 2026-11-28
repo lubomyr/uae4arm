@@ -129,6 +129,7 @@ void target_default_options (struct uae_prefs *p, int type)
 	p->mouseWithDpadSpeed = 1;
 	p->mouseWithDpadAccel = 0;
 	p->mouseButtonsAB = 0;
+	p->mouseHoldClick = -1;
 #endif
 	p->midi_serial = false;
 	
@@ -228,6 +229,7 @@ void target_save_options (struct zfile *f, struct uae_prefs *p)
   cfgfile_write (f, "pandora.mouse_with_dpad_speed", "%d", p->mouseWithDpadSpeed);
   cfgfile_write (f, "pandora.mouse_with_dpad_accel", "%d", p->mouseWithDpadAccel);
   cfgfile_write (f, "pandora.mouse_buttons_ab", "%d", p->mouseButtonsAB);
+  cfgfile_write (f, "pandora.mouse_hold_click", "%d", p->mouseHoldClick);
 #endif
   cfgfile_write_bool (f, "pandora.midi", p->midi_serial);
   cfgfile_write_bool (f, "pandora.map_cd_drives", p->automount_cddrives);
@@ -281,6 +283,7 @@ int target_parse_option (struct uae_prefs *p, const char *option, const char *va
     || cfgfile_intval (option, value, "mouse_with_dpad_speed", &p->mouseWithDpadSpeed, 1)
     || cfgfile_intval (option, value, "mouse_with_dpad_accel", &p->mouseWithDpadAccel, 1)
     || cfgfile_intval (option, value, "mouse_buttons_ab", &p->mouseButtonsAB, 1)
+    || cfgfile_intval (option, value, "mouse_hold_click", &p->mouseHoldClick, 1)
 #endif
     );
   if(!result)

@@ -330,6 +330,20 @@ static void update_onscreen_appearance()
 
   onscreen_external_monitor(changed_prefs.externalMonitor);
 
+  // The time a finger held still takes to click, of the wrapper's settings
+  // menu (0-4) or that menu's own (-2)
+  static int last_hold_click = -1;
+  static const int hold_click_ms[] = { 200, 350, 500, 700 };
+  int hold = -2;
+  for (int i = 0; i < 4; i++)
+    if (changed_prefs.mouseHoldClick == hold_click_ms[i])
+      hold = i;
+  if (hold != last_hold_click) {
+    last_hold_click = hold;
+    SDL_ANDROID_SetMouseEmulationMode(-1, -1, -1, -1, -1, hold, -1, -1, -1,
+      -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+  }
+
   static int last_mouse_dpad_speed = -1;
   static int last_mouse_dpad_accel = -1;
   int on = changed_prefs.mouseWithDpad ? 1 : 0;

@@ -4427,10 +4427,10 @@ index a32209124..bdff81492 100755
          highlightColor.a = alpha;
          shadowColor = faceColor - 0x303030;
 diff --git a/project/jni/sdl-1.2/include/SDL_android.h b/project/jni/sdl-1.2/include/SDL_android.h
-index 14d8a4dd1..6516e7aef 100644
+index 14d8a4dd1..5a81290d4 100644
 --- a/project/jni/sdl-1.2/include/SDL_android.h
 +++ b/project/jni/sdl-1.2/include/SDL_android.h
-@@ -139,14 +139,86 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
+@@ -139,14 +139,88 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
  enum {
  	SDL_ANDROID_CONFIG_VIDEO_DEPTH_BPP = 0, /* Can be 16 or 24 for software video modes, OpenGL supports 16/24/32 */
  	SDL_ANDROID_CONFIG_VIDEO_ORIENTATION_PORTRAIT = 1, /* 0 = landscape screen orientation, 1 = portrait screen orientation */
@@ -4512,13 +4512,15 @@ index 14d8a4dd1..6516e7aef 100644
 +
  /* Change mouse emulation mode, pass -1 to any option to keep the current value, this does not change SDL config file.
 -   Currently only relativeMovement is processed, other options are ignored  */
-+   Currently only relativeMovement and moveMouseWithJoystick (with its speed 0-2 and acceleration 0-3, as in the
-+   settings menu) are processed, other options are ignored.
++   Currently only relativeMovement, leftClickTimeout and moveMouseWithJoystick (with its speed 0-2 and acceleration
++   0-3, as in the settings menu) are processed, other options are ignored.
++   leftClickTimeout is the time a finger held still takes to press the left button, with relative movement:
++   0-4 for 200, 350, 500, 700 and 1000 ms as in the settings menu, -2 to go back to the settings menu's own.
 +   moveMouseWithJoystick turns the arrow keys - d-pad, trackball, on-screen d-pad - into mouse movement. */
  extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int relativeMovement, int relativeMovementSpeed, int relativeMovementAcceleration,
  	int leftClickMode, int leftClickKey, int leftClickTimeout,
-@@ -159,6 +231,15 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -159,6 +233,15 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  
  extern DECLSPEC int SDLCALL SDL_ANDROID_GetMouseEmulationMode();
  
@@ -4578,10 +4580,18 @@ index ad8a66a66..696412561 100644
  		if( !SDL_ANDROID_moveMouseWithKbActive )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-index 49cb6e867..47893a2fc 100644
+index 49cb6e867..8691e9116 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-@@ -324,6 +324,7 @@ static void AdjustTouchScreenCalibration( jint *xx, jint *yy )
+@@ -140,6 +140,7 @@ int SDL_ANDROID_TouchscreenCalibrationHeight = 0;
+ int SDL_ANDROID_TouchscreenCalibrationX = 0;
+ int SDL_ANDROID_TouchscreenCalibrationY = 0;
+ static int leftClickTimeout = 0;
++static int settingsLeftClickTimeout = 0; // as the settings menu set it, for SDL_ANDROID_SetMouseEmulationMode()
+ static int rightClickTimeout = 0;
+ static int mouseInitialX = -1;
+ static int mouseInitialY = -1;
+@@ -324,6 +325,7 @@ static void AdjustTouchScreenCalibration( jint *xx, jint *yy )
  #if SDL_VIDEO_RENDER_RESIZE
  	// Translate mouse coordinates
  	x -= (SDL_ANDROID_sRealWindowWidth - SDL_ANDROID_sWindowWidth) / 2;
@@ -4589,7 +4599,7 @@ index 49cb6e867..47893a2fc 100644
  	x = x * SDL_ANDROID_sFakeWindowWidth / SDL_ANDROID_sWindowWidth;
  	y = y * SDL_ANDROID_sFakeWindowHeight / SDL_ANDROID_sWindowHeight;
  	if( x < 0 )
-@@ -1031,15 +1032,20 @@ JAVA_EXPORT_NAME(DemoGLSurfaceView_nativeKey) ( JNIEnv*  env, jobject thiz, jint
+@@ -1031,15 +1033,20 @@ JAVA_EXPORT_NAME(DemoGLSurfaceView_nativeKey) ( JNIEnv*  env, jobject thiz, jint
  	if( (int)keycode == SDLK_NO_REMAP || (keycode == SDLK_UNKNOWN && unicode == 0) )
  		return 0;
  
@@ -4612,7 +4622,16 @@ index 49cb6e867..47893a2fc 100644
  	return 1;
  }
  
-@@ -1235,21 +1241,45 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -1194,7 +1201,7 @@ JAVA_EXPORT_NAME(Settings_nativeSetMouseUsed) (JNIEnv* env, jobject thiz,
+ 	SDL_ANDROID_moveMouseWithKbAccel = MoveMouseWithJoystickAccel;
+ 	leftClickKey = LeftClickKeycode;
+ 	rightClickKey = RightClickKeycode;
+-	leftClickTimeout = getClickTimeout(LeftClickTimeout);
++	leftClickTimeout = settingsLeftClickTimeout = getClickTimeout(LeftClickTimeout);
+ 	rightClickTimeout = getClickTimeout(RightClickTimeout);
+ 	relativeMovement = RelativeMovement;
+ 	relativeMovementSpeed = RelativeMovementSpeed;
+@@ -1235,21 +1242,51 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int _fingerHover, int _fingerHoverJitterFilter, int _generateSubframeTouchEvents
  )
  {
@@ -4632,6 +4651,12 @@ index 49cb6e867..47893a2fc 100644
 +		}
  	}
 -	else
++	// The time a finger held still takes to press the left button, of the settings menu: 0-4, or -2 for
++	// the one the settings menu has
++	if (_leftClickTimeout == -2)
++		leftClickTimeout = settingsLeftClickTimeout;
++	else if (_leftClickTimeout >= 0)
++		leftClickTimeout = getClickTimeout(_leftClickTimeout);
 +	if (_moveMouseWithJoystick != -1)
  	{
 -		leftClickMethod = LEFT_CLICK_NORMAL;
@@ -4663,7 +4688,7 @@ index 49cb6e867..47893a2fc 100644
  typedef struct
  {
  		int leftClickMethod;
-@@ -1919,6 +1949,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
+@@ -1919,6 +1956,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
  	}
  }
  

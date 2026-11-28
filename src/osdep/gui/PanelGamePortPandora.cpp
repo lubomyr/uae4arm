@@ -56,6 +56,12 @@ static const char *mouseDpadSpeedValues[] = { "Slow", "Medium", "Fast" };
 static gcn::GenericListModel mouseDpadSpeedList(mouseDpadSpeedValues, 3);
 static const char *mouseDpadAccelValues[] = { "None", "Slow", "Medium", "Fast" };
 static gcn::GenericListModel mouseDpadAccelList(mouseDpadAccelValues, 4);
+// The time a finger held still takes to press the left button, without mousehack
+static gcn::Label *lblHoldClick;
+static gcn::UaeDropDown* cboHoldClick;
+static const char *holdClickValues[] = { "Default", "200 ms", "350 ms", "500 ms", "700 ms" };
+static const int holdClickMs[] = { -1, 200, 350, 500, 700 };
+static gcn::GenericListModel holdClickList(holdClickValues, 5);
 #endif
   
 
@@ -156,6 +162,13 @@ static void RefreshPanelGamePort(void)
   cboMouseDpadAccel->setSelected(workprefs.mouseWithDpadAccel < 0 ? 0 : (workprefs.mouseWithDpadAccel > 3 ? 3 : workprefs.mouseWithDpadAccel));
   cboMouseDpadSpeed->setEnabled(workprefs.mouseWithDpad != 0);
   cboMouseDpadAccel->setEnabled(workprefs.mouseWithDpad != 0);
+  idx = 0;
+  for (i = 0; i < 5; i++)
+    if (workprefs.mouseHoldClick == holdClickMs[i])
+      idx = i;
+  cboHoldClick->setSelected(idx);
+  // With mousehack the button goes down where the screen is touched
+  cboHoldClick->setEnabled(workprefs.input_tablet != TABLET_MOUSEHACK);
 #endif
 }
 
@@ -272,6 +285,8 @@ class GamePortActionListener : public gcn::ActionListener
         workprefs.mouseWithDpadSpeed = cboMouseDpadSpeed->getSelected();
       } else if (actionEvent.getSource() == cboMouseDpadAccel) {
         workprefs.mouseWithDpadAccel = cboMouseDpadAccel->getSelected();
+      } else if (actionEvent.getSource() == cboHoldClick) {
+        workprefs.mouseHoldClick = holdClickMs[cboHoldClick->getSelected()];
       }
 #endif
     }
@@ -407,6 +422,14 @@ void InitPanelGamePort(const struct _ConfigCategory& category)
   cboMouseDpadAccel->setBaseColor(gui_baseCol);
   cboMouseDpadAccel->setId("cboMouseDpadAccel");
   cboMouseDpadAccel->addActionListener(gameportActionListener);
+  lblHoldClick = new gcn::Label("Hold to click:");
+  lblHoldClick->setSize(lblMouseSpeed->getWidth(), LABEL_HEIGHT);
+  lblHoldClick->setAlignment(gcn::Graphics::RIGHT);
+  cboHoldClick = new gcn::UaeDropDown(&holdClickList);
+  cboHoldClick->setSize(80, DROPDOWN_HEIGHT);
+  cboHoldClick->setBaseColor(gui_baseCol);
+  cboHoldClick->setId("cboHoldClick");
+  cboHoldClick->addActionListener(gameportActionListener);
 #endif
     
   int posY = DISTANCE_BORDER;
@@ -438,6 +461,11 @@ void InitPanelGamePort(const struct _ConfigCategory& category)
   category.panel->add(lblTapDelay, 300, posY);
   category.panel->add(cboTapDelay, 300 + lblTapDelay->getWidth() + 8, posY);
   posY += cboTapDelay->getHeight() + DISTANCE_NEXT_Y;
+#ifdef ANDROIDSDL
+  category.panel->add(lblHoldClick, DISTANCE_BORDER, posY);
+  category.panel->add(cboHoldClick, sldMouseSpeed->getX(), posY);
+  posY += cboHoldClick->getHeight() + DISTANCE_NEXT_Y;
+#endif
 
 #ifdef ANDROIDSDL
   category.panel->add(chkMouseDpad, cboPorts[0]->getX(), posY);
@@ -483,6 +511,8 @@ void ExitPanelGamePort(const struct _ConfigCategory& category)
   delete cboMouseDpadSpeed;
   delete lblMouseDpadAccel;
   delete cboMouseDpadAccel;
+  delete lblHoldClick;
+  delete cboHoldClick;
 #endif
   
   delete gameportActionListener;
@@ -511,6 +541,9 @@ bool HelpPanelGamePort(std::vector<std::string> &helptext)
   helptext.push_back("\"A/B as mouse buttons\" makes the first two joystick buttons - A and B on a gamepad, 1 and 2 on the screen -");
   helptext.push_back("click the left and right mouse button instead.");
   helptext.push_back("It is off in this menu, so the d-pad can still move between the items here.");
+  helptext.push_back(" ");
+  helptext.push_back("\"Hold to click\" is how long a finger held still on the screen takes to press the left mouse button, to drag");
+  helptext.push_back("an icon or a scroll bar, without mousehack. \"Default\" keeps the one of the app's mouse settings.");
 #endif
   return true;
 }

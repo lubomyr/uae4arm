@@ -485,6 +485,10 @@ int mouseWithDpadAccel;
 /* The first two joystick buttons - A and B on a gamepad, 1 and 2 on the
    screen - click the left and right mouse button instead */
 int mouseButtonsAB;
+/* Milliseconds a finger held still on the screen takes to press the left
+   mouse button, without mousehack: 200, 350, 500 or 700; -1 for the
+   wrapper's own setting */
+int mouseHoldClick;
 #endif
 /* MIDI through the serial port, to and from the host's MIDI */
 bool midi_serial;
