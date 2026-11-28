@@ -41,7 +41,7 @@ export PATH=$ANDROID_SDK_ROOT/build-tools/36.0.0:$JAVA_HOME/bin:$PATH
 cd ~
 git clone https://github.com/pelya/commandergenius androidsdl
 cd androidsdl
-git checkout e0d402e50
+git checkout 7c75c4704
 
 Its submodules are other applications; uae4arm does not need them.
 
