@@ -321,9 +321,11 @@ static void update_onscreen_appearance()
     SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_SCREENKB_TRANSPARENCY, last_transparency);
   }
   set_mousehack_mode(changed_prefs.input_tablet == TABLET_MOUSEHACK);
+  // 2 (Correct) is shown with a shape of its own, SDL_ANDROID_SetScreenAspect()
+  // in open_screen(); the wrapper's own option is 4:3 for it, in case.
   if (changed_prefs.keepAspectRatio != last_keepaspect) {
     last_keepaspect = changed_prefs.keepAspectRatio;
-    SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_KEEP_ASPECT_RATIO, last_keepaspect);
+    SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_KEEP_ASPECT_RATIO, last_keepaspect != 0);
   }
 
   onscreen_external_monitor(changed_prefs.externalMonitor);
@@ -376,6 +378,9 @@ void onscreen_menu_mouse_with_dpad_off()
 // stretched. The next open_screen() puts the ratio of the emulation back.
 void onscreen_menu_screen_ratio(int keep)
 {
+  SDL_ANDROID_SetScreenAspect(0, 0);
+  if (keep > 1)
+    keep = 1;
   if (keep != last_keepaspect) {
     last_keepaspect = keep;
     SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_KEEP_ASPECT_RATIO, keep);
@@ -385,6 +390,57 @@ void onscreen_menu_screen_ratio(int keep)
 int onscreen_keeps_aspect()
 {
   return last_keepaspect > 0;
+}
+
+// The shape a screen of lores_w x lines is seen in on a TV or an Amiga monitor,
+// as w:h. The pixels are not square: with 52 us of a line shown, a lores pixel
+// is 1.04 times wider than high in PAL and 0.85 times in NTSC.
+static void amiga_shape(int lores_w, int lines, int ntsc, int *aw, int *ah)
+{
+  if (ntsc) {
+    *aw = lores_w * 11;
+    *ah = lines * 13;
+  } else {
+    *aw = lores_w * 26;
+    *ah = lines * 25;
+  }
+}
+
+// The shape of an RTG mode with the Correct screen ratio. The pixels of a
+// graphics card are square, but 320 or 640 wide and 200, 256, 400 or 512 high
+// are the sizes of the Amiga's own screens (issue #58), and those are shown as
+// such: lores or hires, NTSC or PAL, interlaced or not.
+static void rtg_mode_shape(int w, int h, int *aw, int *ah)
+{
+  if ((w == 320 || w == 640) && (h == 200 || h == 256 || h == 400 || h == 512)) {
+    amiga_shape(320, h > 256 ? h / 2 : h, h == 200 || h == 400, aw, ah);
+  } else {
+    *aw = w;
+    *ah = h;
+  }
+}
+
+// The shape the emulation is shown in with the Correct screen ratio: the native
+// screen like the Amiga's, gfx_size.width is in hires pixels when over 600.
+static void screen_shape(struct uae_prefs *p, int *aw, int *ah)
+{
+  if (screen_is_picasso) {
+    rtg_mode_shape(picasso_vidinfo.width, picasso_vidinfo.height, aw, ah);
+  } else {
+    amiga_shape(p->gfx_monitor.gfx_size.width >> p->gfx_resolution,
+      p->gfx_monitor.gfx_size.height, p->ntscmode, aw, ah);
+  }
+}
+
+// Asks the wrapper for that shape, or for none with the other two ratios.
+// Called right before SDL_SetVideoMode().
+static void push_screen_shape(struct uae_prefs *p)
+{
+  int aw = 0, ah = 0;
+
+  if (last_keepaspect == 2)
+    screen_shape(p, &aw, &ah);
+  SDL_ANDROID_SetScreenAspect(aw, ah);
 }
 
 // The wrapper places the on-screen controls on the whole physical screen,
@@ -409,7 +465,8 @@ void onscreen_screen_size(int *w, int *h)
 
 // The shape a screen of w x h pixels is seen in, on the device: with the 4:3
 // setting one narrower than the device keeps its own shape, and a wider one is
-// squeezed to 4:3 (see SDL_androidvideo-1.2.c); without it every one fills the
+// squeezed to 4:3 (see SDL_androidvideo-1.2.c); with Correct it is fitted in
+// with its own shape (rtg_mode_shape); without either every one fills the
 // device.
 void rtg_shown_shape(int w, int h, int *shown_w, int *shown_h)
 {
@@ -420,7 +477,17 @@ void rtg_shown_shape(int w, int h, int *shown_w, int *shown_h)
     screen_w = w;
     screen_h = h;
   }
-  if (!onscreen_keeps_aspect()) {
+  if (last_keepaspect == 2) {
+    int aw, ah;
+    rtg_mode_shape(w, h, &aw, &ah);
+    if ((int64_t)screen_w * ah > (int64_t)screen_h * aw) {
+      *shown_w = (int)((int64_t)screen_h * aw / ah);
+      *shown_h = screen_h;
+    } else {
+      *shown_w = screen_w;
+      *shown_h = (int)((int64_t)screen_w * ah / aw);
+    }
+  } else if (!onscreen_keeps_aspect()) {
     *shown_w = screen_w;
     *shown_h = screen_h;
   } else if ((int64_t)w * screen_h < (int64_t)h * screen_w) {
@@ -615,6 +682,7 @@ static void open_screen(struct uae_prefs *p)
   
 #ifdef ANDROIDSDL
 	update_onscreen();
+	push_screen_shape(p);
 #endif
 
   if(!screen_is_picasso)

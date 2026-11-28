@@ -1234,10 +1234,92 @@ index 000000000..2a0c165c7
 +	}
 +}
 diff --git a/project/java/GLSurfaceView_SDL.java b/project/java/GLSurfaceView_SDL.java
-index 022b96f02..3877b335a 100644
+index 022b96f02..62fbde2b2 100644
 --- a/project/java/GLSurfaceView_SDL.java
 +++ b/project/java/GLSurfaceView_SDL.java
-@@ -452,7 +452,9 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
+@@ -394,6 +394,81 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
+ 	 */
+ 	public void surfaceCreated(SurfaceHolder holder) {
+ 		mGLThread.surfaceCreated();
++		applyDisplayFrameRate(); // A new surface does not keep the rate asked for the old one
++	}
++
++	/**
++	 * Tells the system the rate the app shows frames at, so that it can switch the display to a refresh rate
++	 * that fits - 50 Hz for 50 frames a second - and every frame shows for as long as the others.
++	 * 0 takes the hint back. Only a hint: the display has to have such a mode, and it applies while
++	 * the surface is visible. Android 11 and later; can be called from any thread.
++	 */
++	private float mDisplayFrameRate = 0;
++	public void setDisplayFrameRate(float hz) {
++		mDisplayFrameRate = hz;
++		post(new Runnable() { public void run() { applyDisplayFrameRate(); } });
++	}
++
++	private void applyDisplayFrameRate() {
++		applyPreferredDisplayMode();
++		if (android.os.Build.VERSION.SDK_INT < 30)
++			return;
++		android.view.Surface s = getHolder().getSurface();
++		if (s == null || !s.isValid())
++			return;
++		try {
++			if (android.os.Build.VERSION.SDK_INT >= 31)
++				s.setFrameRate(mDisplayFrameRate, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
++						android.view.Surface.CHANGE_FRAME_RATE_ALWAYS);
++			else
++				s.setFrameRate(mDisplayFrameRate, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
++			Log.i("SDL", "Display frame rate hint: " + mDisplayFrameRate);
++		} catch (Exception e) {
++			Log.i("SDL", "Display frame rate hint failed: " + e);
++		}
++	}
++
++	/* Some systems (HyperOS) keep their own refresh rate and pass over the surface's hint, but they follow
++	   the mode the window asks for. So the window asks for the display mode of that rate as well - of the
++	   same size, the rate itself or else a multiple of it; 0 takes it back. It goes away with the window. */
++	private int mPreferredModeId = 0;
++	private void applyPreferredDisplayMode() {
++		if (android.os.Build.VERSION.SDK_INT < 23 || !(getContext() instanceof android.app.Activity))
++			return;
++		android.view.Window w = ((android.app.Activity) getContext()).getWindow();
++		if (w == null)
++			return;
++		// The modes of the display the window is on: on an external monitor this view is in a Presentation
++		// on another display, whose mode ids mean other modes here - then the window asks for nothing
++		android.view.Display d = w.getDecorView().getDisplay();
++		android.view.Display mine = getDisplay();
++		if (d == null)
++			return;
++		int id = 0;
++		float hz = mDisplayFrameRate;
++		if (hz > 0 && mine != null && mine.getDisplayId() == d.getDisplayId()) {
++			android.view.Display.Mode cur = d.getMode();
++			int best = 0;
++			for (android.view.Display.Mode m : d.getSupportedModes()) {
++				if (m.getPhysicalWidth() != cur.getPhysicalWidth() || m.getPhysicalHeight() != cur.getPhysicalHeight())
++					continue;
++				float n = m.getRefreshRate() / hz;
++				int k = Math.round(n);
++				if (k < 1 || Math.abs(n - k) > 0.01f)
++					continue;
++				if (best == 0 || k < best) { // the lowest multiple, the rate itself if there is one
++					best = k;
++					id = m.getModeId();
++				}
++			}
++		}
++		if (id == mPreferredModeId)
++			return;
++		mPreferredModeId = id;
++		android.view.WindowManager.LayoutParams lp = w.getAttributes();
++		lp.preferredDisplayModeId = id;
++		w.setAttributes(lp);
++		Log.i("SDL", "Preferred display mode: " + id + " for " + hz + " Hz");
+ 	}
+ 
+ 	/**
+@@ -452,7 +527,9 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
  	@Override
  	protected void onDetachedFromWindow() {
  		super.onDetachedFromWindow();
@@ -3560,7 +3642,7 @@ index c99131b2a..5210de167 100644
  	public static native void  nativeSetEnv(final String name, final String value);
  	public static native int   nativeChmod(final String name, int mode);
 diff --git a/project/java/Video.java b/project/java/Video.java
-index f0a437bb6..85e99de48 100644
+index f0a437bb6..48e058407 100644
 --- a/project/java/Video.java
 +++ b/project/java/Video.java
 @@ -81,6 +81,10 @@ abstract class DifferentTouchInput
@@ -3654,7 +3736,7 @@ index f0a437bb6..85e99de48 100644
  	public void restartMyself(String restartParams)
  	{
  		Intent intent = new Intent(context, RestartMainActivity.class);
-@@ -963,6 +999,67 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -963,6 +999,73 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  		Settings.setConfigOptionFromSDL(option, value);
  	}
  
@@ -3676,6 +3758,12 @@ index f0a437bb6..85e99de48 100644
 +	public void closeFloatingWindows() // Called from native code
 +	{
 +		context.closeFloatingWindows();
++	}
++
++	public void setDisplayFrameRate(float hz) // Called from native code
++	{
++		if (context.mGLView != null)
++			context.mGLView.setDisplayFrameRate(hz);
 +	}
 +
 +	public void setFloatingWindowsHidden(int hide) // Called from native code
@@ -3722,7 +3810,7 @@ index f0a437bb6..85e99de48 100644
  	private int PowerOf2(int i)
  	{
  		int value = 1;
-@@ -981,6 +1078,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -981,6 +1084,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  	public static native void nativeTextInput( int ascii, int unicode );
  	public static native void nativeTextInputFinished();
  	public static native void nativeClipboardChanged();
@@ -3730,7 +3818,7 @@ index f0a437bb6..85e99de48 100644
  
  	private MainActivity context = null;
  	public AccelerometerReader accelerometer = null;
-@@ -991,6 +1089,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -991,6 +1095,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  	private EGLSurface mEglSurface = null;
  	private EGLContext mEglContext = null;
  	private boolean mGlContextLost = false;
@@ -3738,7 +3826,7 @@ index f0a437bb6..85e99de48 100644
  	public boolean mGlSurfaceCreated = false;
  	public boolean mPaused = false;
  	private boolean mFirstTimeStart = true;
-@@ -1011,6 +1110,10 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1011,6 +1116,10 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		setContentDescription(context.getResources().getString(R.string.app_name));
  	}
  
@@ -3749,7 +3837,7 @@ index f0a437bb6..85e99de48 100644
  	@Override
  	public boolean onKeyDown(int keyCode, final KeyEvent event)
  	{
-@@ -1025,10 +1128,14 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1025,10 +1134,14 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				if( (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE )
  					mouseInput = true;
  			}
@@ -3767,7 +3855,7 @@ index f0a437bb6..85e99de48 100644
  				return true;
  			}
  			else if( mParent.keyboardWithoutTextInputShown )
-@@ -1036,6 +1143,12 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1036,6 +1149,12 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				return true;
  			}
  		}
@@ -3780,7 +3868,7 @@ index f0a437bb6..85e99de48 100644
  
  		if( nativeKey( keyCode, 1, event.getUnicodeChar(), DifferentTouchInput.processGamepadDeviceId(event.getDevice()) ) == 0 )
  			return super.onKeyDown(keyCode, event);
-@@ -1056,10 +1169,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1056,10 +1175,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				if( (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE )
  					mouseInput = true;
  			}
@@ -3793,7 +3881,7 @@ index f0a437bb6..85e99de48 100644
  				return true;
  			}
  			else if( mParent.keyboardWithoutTextInputShown )
-@@ -1068,6 +1182,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1068,6 +1188,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				return true;
  			}
  		}
@@ -3805,7 +3893,7 @@ index f0a437bb6..85e99de48 100644
  
  		if( nativeKey( keyCode, 0, event.getUnicodeChar(), DifferentTouchInput.processGamepadDeviceId(event.getDevice()) ) == 0 )
  			return super.onKeyUp(keyCode, event);
-@@ -1106,6 +1225,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1106,6 +1231,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  	@Override
  	public boolean onTouchEvent(final MotionEvent event)
  	{
@@ -3814,7 +3902,7 @@ index f0a437bb6..85e99de48 100644
  		if( mParent.keyboardWithoutTextInputShown && mParent._screenKeyboard != null &&
  			mParent._screenKeyboard.getY() <= event.getY() )
  		{
-@@ -1122,9 +1243,39 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1122,9 +1249,39 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		return true;
  	};
  
@@ -3854,7 +3942,7 @@ index f0a437bb6..85e99de48 100644
  		DifferentTouchInput.touchInput.processGenericEvent(event);
  		return true;
  	}
-@@ -1147,6 +1298,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1147,6 +1304,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		//				" W " + this.getWidth() + " H " + this.getHeight() + " getX " + event.getX() + " getY " + event.getY() +
  		//				" RelX " + event.getAxisValue(MotionEvent.AXIS_RELATIVE_X) + " RelY " + event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y) );
  
@@ -3862,7 +3950,7 @@ index f0a437bb6..85e99de48 100644
  		event.setLocation(DifferentTouchInput.capturedMouseX, DifferentTouchInput.capturedMouseY);
  		event.setAction(MotionEvent.ACTION_HOVER_MOVE);
  
-@@ -1165,6 +1317,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1165,6 +1323,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  	{
  		Log.v("SDL", "DemoGLSurfaceView::onPointerCaptureChange(): " + hasCapture);
  		super.onPointerCaptureChange(hasCapture);
@@ -3870,7 +3958,7 @@ index f0a437bb6..85e99de48 100644
  		DifferentTouchInput.capturedMouseX = this.getWidth() / 2;
  		DifferentTouchInput.capturedMouseY = this.getHeight() / 2;
  	}
-@@ -1210,12 +1363,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1210,12 +1369,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  			setFocusableInTouchMode(true);
  			setFocusable(true);
  			requestFocus();
@@ -4427,10 +4515,10 @@ index a32209124..bdff81492 100755
          highlightColor.a = alpha;
          shadowColor = faceColor - 0x303030;
 diff --git a/project/jni/sdl-1.2/include/SDL_android.h b/project/jni/sdl-1.2/include/SDL_android.h
-index 14d8a4dd1..05030c552 100644
+index 14d8a4dd1..1fb1ff9fe 100644
 --- a/project/jni/sdl-1.2/include/SDL_android.h
 +++ b/project/jni/sdl-1.2/include/SDL_android.h
-@@ -139,14 +139,80 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
+@@ -139,14 +139,91 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
  enum {
  	SDL_ANDROID_CONFIG_VIDEO_DEPTH_BPP = 0, /* Can be 16 or 24 for software video modes, OpenGL supports 16/24/32 */
  	SDL_ANDROID_CONFIG_VIDEO_ORIENTATION_PORTRAIT = 1, /* 0 = landscape screen orientation, 1 = portrait screen orientation */
@@ -4453,6 +4541,12 @@ index 14d8a4dd1..05030c552 100644
  /* Set SDL Android-specifc option, and save it to SDL config file, such as video depth or mouse emulation mode. Most options require restarting the app. */
  extern DECLSPEC void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value);
  
++/* The shape the picture is shown in, as w:h (e.g. 4, 3 or 1280, 720): it is fitted into the screen,
++   with black bars at the left and right or at the top and bottom, whatever the size of the video mode.
++   0, 0 goes back to SDL_ANDROID_CONFIG_KEEP_ASPECT_RATIO. Not saved; read by SDL_SetVideoMode(), so set
++   it before changing the mode. */
++extern DECLSPEC void SDLCALL SDL_ANDROID_SetScreenAspect(int w, int h);
++
 +/* The size of the external monitor that can take the picture, 0 x 0 when there is none */
 +extern DECLSPEC void SDLCALL SDL_ANDROID_ExternalMonitorSize(int *w, int *h);
 +
@@ -4491,6 +4585,11 @@ index 14d8a4dd1..05030c552 100644
 +   it starts again. */
 +extern DECLSPEC void SDLCALL SDL_ANDROID_CloseFloatingWindows(void);
 +
++/* Tells the system how many frames a second the app shows, so that it can switch the display to a refresh rate
++   that fits - 50 or 100 Hz for 50 frames - and the frames come at even intervals. 0 takes the hint back.
++   Only a hint: the display needs such a mode, Android 11 and later. It goes away with the app. */
++extern DECLSPEC void SDLCALL SDL_ANDROID_SetDisplayFrameRate(float hz);
++
 +/* MIDI through the system's MIDI service, Android 6 and later: a USB MIDI device, or an app with a MIDI
 +   synthesizer. Bytes are raw MIDI; give whole messages to SDL_ANDROID_MidiSend(), some synthesizer apps want that.
 +   It sends to the first device that takes MIDI and receives from the first one that sends it, and picks up
@@ -4512,7 +4611,7 @@ index 14d8a4dd1..05030c552 100644
  extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int relativeMovement, int relativeMovementSpeed, int relativeMovementAcceleration,
  	int leftClickMode, int leftClickKey, int leftClickTimeout,
-@@ -159,6 +225,15 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -159,6 +236,15 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  
  extern DECLSPEC int SDLCALL SDL_ANDROID_GetMouseEmulationMode();
  
@@ -4572,10 +4671,18 @@ index ad8a66a66..696412561 100644
  		if( !SDL_ANDROID_moveMouseWithKbActive )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-index bed900ebe..da77e331f 100644
+index bed900ebe..f6bdf0ef6 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-@@ -1023,15 +1023,20 @@ JAVA_EXPORT_NAME(DemoGLSurfaceView_nativeKey) ( JNIEnv*  env, jobject thiz, jint
+@@ -321,6 +321,7 @@ static void AdjustTouchScreenCalibration( jint *xx, jint *yy )
+ #if SDL_VIDEO_RENDER_RESIZE
+ 	// Translate mouse coordinates
+ 	x -= (SDL_ANDROID_sRealWindowWidth - SDL_ANDROID_sWindowWidth) / 2;
++	y -= (SDL_ANDROID_sRealWindowHeight - SDL_ANDROID_sWindowHeight) / 2;
+ 	x = x * SDL_ANDROID_sFakeWindowWidth / SDL_ANDROID_sWindowWidth;
+ 	y = y * SDL_ANDROID_sFakeWindowHeight / SDL_ANDROID_sWindowHeight;
+ 	if( x < 0 )
+@@ -1023,15 +1024,20 @@ JAVA_EXPORT_NAME(DemoGLSurfaceView_nativeKey) ( JNIEnv*  env, jobject thiz, jint
  	if( (int)keycode == SDLK_NO_REMAP || (keycode == SDLK_UNKNOWN && unicode == 0) )
  		return 0;
  
@@ -4598,7 +4705,7 @@ index bed900ebe..da77e331f 100644
  	return 1;
  }
  
-@@ -1227,21 +1232,45 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -1227,21 +1233,45 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int _fingerHover, int _fingerHoverJitterFilter, int _generateSubframeTouchEvents
  )
  {
@@ -4649,7 +4756,7 @@ index bed900ebe..da77e331f 100644
  typedef struct
  {
  		int leftClickMethod;
-@@ -1911,6 +1940,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
+@@ -1911,6 +1941,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
  	}
  }
  
@@ -4692,7 +4799,7 @@ index e60943edf..9a7accf6d 100644
  extern void SDL_ANDROID_MainThreadPushMultitouchMotion(int id, int x, int y, int force); // SDL 1.3 only
  extern void SDL_ANDROID_MainThreadPushJoystickAxis(int joy, int axis, int value);
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
-index 43e7bb12d..d2fe9805a 100644
+index 43e7bb12d..895035d80 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
 @@ -295,6 +295,13 @@ int ANDROID_VideoInit(_THIS, SDL_PixelFormat *vformat)
@@ -4709,21 +4816,48 @@ index 43e7bb12d..d2fe9805a 100644
  	// These modes come first, because they preserve aspect ratio and keep pixels square
  	i++; SDL_modelist[i]->w = SDL_ANDROID_sWindowWidth * 8 / 9; SDL_modelist[i]->h = SDL_ANDROID_sWindowHeight * 8 / 9; // 8 / 9 : 1920x1080 -> 1706x960
  	i++; SDL_modelist[i]->w = SDL_ANDROID_sWindowWidth * 7 / 8; SDL_modelist[i]->h = SDL_ANDROID_sWindowHeight * 7 / 8; // 7 / 8 : 1920x1080 -> 1680x945
-@@ -1264,10 +1271,25 @@ void SDL_ANDROID_VideoContextRecreated()
+@@ -438,7 +445,12 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
+ 		SDL_ANDROID_sWindowHeight = SDL_ANDROID_sRealWindowHeight;
+ 
+ 		SDL_ANDROID_ForceClearScreenRectAmount = 0;
+-		if( SDL_ANDROID_ScreenKeep43Ratio )
++		if( SDL_ANDROID_FitScreenAspect() )
++		{
++			// The shape the app asked for, bars on whichever sides it leaves
++			SDL_ANDROID_ForceClearScreenRectAmount = 4;
++		}
++		else if( SDL_ANDROID_ScreenKeep43Ratio )
+ 		{
+ 			if( (float)width / (float)height < (float)SDL_ANDROID_sWindowWidth / (float)SDL_ANDROID_sWindowHeight )
+ 				SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
+@@ -452,7 +464,7 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
+ 		}
+ 
+ 		window.x = (SDL_ANDROID_sRealWindowWidth - SDL_ANDROID_sWindowWidth) / 2;
+-		window.y = 0;
++		window.y = (SDL_ANDROID_sRealWindowHeight - SDL_ANDROID_sWindowHeight) / 2;
+ 		window.w = width;
+ 		window.h = height;
+ 
+@@ -1264,10 +1276,29 @@ void SDL_ANDROID_VideoContextRecreated()
  		}
  	}
  
 -	SDL_ANDROID_ScreenKeyboardUpdateToNewVideoMode(SDL_modelist[0]->w, SDL_modelist[0]->h, SDL_ANDROID_sWindowWidth, SDL_ANDROID_sWindowHeight);
 +	{
++		// The on-screen controls are placed on the whole physical screen, not on the
++		// picture, so they follow the size of the screen: the picture shrinks with the
++		// screen ratio options, and the controls were squeezed with it.
 +		static int screenKbW = 0, screenKbH = 0;
 +		if( !screenKbW )
 +		{
-+			screenKbW = SDL_modelist[0]->w;
-+			screenKbH = SDL_modelist[0]->h;
++			screenKbW = SDL_ANDROID_sRealWindowWidth;
++			screenKbH = SDL_ANDROID_sRealWindowHeight;
 +		}
-+		SDL_ANDROID_ScreenKeyboardUpdateToNewVideoMode(screenKbW, screenKbH, SDL_ANDROID_sWindowWidth, SDL_ANDROID_sWindowHeight);
-+		screenKbW = SDL_ANDROID_sWindowWidth;
-+		screenKbH = SDL_ANDROID_sWindowHeight;
++		if( screenKbW != SDL_ANDROID_sRealWindowWidth || screenKbH != SDL_ANDROID_sRealWindowHeight )
++			SDL_ANDROID_ScreenKeyboardUpdateToNewVideoMode(screenKbW, screenKbH, SDL_ANDROID_sRealWindowWidth, SDL_ANDROID_sRealWindowHeight);
++		screenKbW = SDL_ANDROID_sRealWindowWidth;
++		screenKbH = SDL_ANDROID_sRealWindowHeight;
 +	}
  
 -	SDL_modelist[0]->w = SDL_ANDROID_sWindowWidth;
@@ -4738,8 +4872,17 @@ index 43e7bb12d..d2fe9805a 100644
  
  	if( ! sdl_opengl )
  	{
+@@ -1277,7 +1308,7 @@ void SDL_ANDROID_VideoContextRecreated()
+ 		// Re-apply our custom 4:3 screen aspect ratio
+ #if SDL_VIDEO_OPENGL_ES_VERSION == 1
+ 		glViewport(0, 0, SDL_ANDROID_sRealWindowWidth, SDL_ANDROID_sRealWindowHeight);
+-		glOrthof(0, SDL_ANDROID_sRealWindowWidth, SDL_ANDROID_sWindowHeight, 0, 0, 1);
++		glOrthof(0, SDL_ANDROID_sRealWindowWidth, SDL_ANDROID_sRealWindowHeight, 0, 0, 1);
+ #endif
+ 		for( i = 0; i < HwSurfaceCount; i++ )
+ 		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
-index 30df36343..5e3cfbe93 100644
+index 30df36343..54299301d 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 @@ -32,6 +32,7 @@ If you compile this code with SDL 1.3 or newer, or use in some other way, the li
@@ -4750,7 +4893,46 @@ index 30df36343..5e3cfbe93 100644
  
  #include "SDL_opengles.h"
  
-@@ -121,7 +122,19 @@ static jmethodID JavaRequestCloudLoad = NULL;
+@@ -64,6 +65,38 @@ int SDL_ANDROID_sRealWindowHeight = 0;
+ 
+ int SDL_ANDROID_ScreenKeep43Ratio = 0;
+ 
++// The shape asked for with SDL_ANDROID_SetScreenAspect(), 0 when none
++int SDL_ANDROID_ScreenAspectW = 0;
++int SDL_ANDROID_ScreenAspectH = 0;
++
++void SDLCALL SDL_ANDROID_SetScreenAspect(int w, int h)
++{
++	if( w <= 0 || h <= 0 )
++		w = h = 0;
++	SDL_ANDROID_ScreenAspectW = w;
++	SDL_ANDROID_ScreenAspectH = h;
++}
++
++// With a shape asked for, the picture is the largest rectangle of that shape on the
++// screen, centred: sWindowWidth x sWindowHeight. Returns 0, leaving them, without one.
++int SDL_ANDROID_FitScreenAspect(void)
++{
++	int w = SDL_ANDROID_sRealWindowWidth, h = SDL_ANDROID_sRealWindowHeight;
++
++	if( SDL_ANDROID_ScreenAspectW <= 0 || SDL_ANDROID_ScreenAspectH <= 0 || w <= 0 || h <= 0 )
++		return 0;
++	if( (long long)w * SDL_ANDROID_ScreenAspectH > (long long)h * SDL_ANDROID_ScreenAspectW )
++		w = (int)((long long)h * SDL_ANDROID_ScreenAspectW / SDL_ANDROID_ScreenAspectH);
++	else
++		h = (int)((long long)w * SDL_ANDROID_ScreenAspectH / SDL_ANDROID_ScreenAspectW);
++	// An even margin, so that both bars are the same and the touch mapping matches
++	w += (SDL_ANDROID_sRealWindowWidth - w) & 1;
++	h += (SDL_ANDROID_sRealWindowHeight - h) & 1;
++	SDL_ANDROID_sWindowWidth = w;
++	SDL_ANDROID_sWindowHeight = h;
++	return 1;
++}
++
+ SDL_Rect SDL_ANDROID_ForceClearScreenRect[4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+ int SDL_ANDROID_ForceClearScreenRectAmount = 0;
+ 
+@@ -121,7 +154,20 @@ static jmethodID JavaRequestCloudLoad = NULL;
  static jmethodID JavaRequestOpenExternalApp = NULL;
  static jmethodID JavaRequestRestartMyself = NULL;
  static jmethodID JavaRequestSetConfigOption = NULL;
@@ -4759,6 +4941,7 @@ index 30df36343..5e3cfbe93 100644
 +static jmethodID JavaPlayVideo = NULL;
 +static jmethodID JavaShowImage = NULL;
 +static jmethodID JavaSetFloatingWindowsHidden = NULL;
++static jmethodID JavaSetDisplayFrameRate = NULL;
 +static jmethodID JavaCloseFloatingWindows = NULL;
 +static jmethodID JavaOpenBrowser = NULL;
 +static jmethodID JavaSetBrowserDownloadDir = NULL;
@@ -4770,7 +4953,15 @@ index 30df36343..5e3cfbe93 100644
  static jmethodID JavaSetCapturedMousePosition = NULL;
  static int glContextLost = 0;
  static int showScreenKeyboardDeferred = 0;
-@@ -428,7 +441,19 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
+@@ -233,6 +279,7 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
+ 	SDL_ANDROID_ScreenKeep43Ratio = keepRatio;
+ 	if( SDL_ANDROID_ScreenKeep43Ratio )
+ 		SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
++	SDL_ANDROID_FitScreenAspect();
+ 
+ 	__android_log_print(ANDROID_LOG_INFO, "libSDL", "Physical screen resolution is %dx%d 43Ratio %d", w, h, keepRatio);
+ }
+@@ -428,7 +475,20 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
  	JavaRequestOpenExternalApp = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "openExternalApp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
  	JavaRequestRestartMyself = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "restartMyself", "(Ljava/lang/String;)V");
  	JavaRequestSetConfigOption = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setConfigOptionFromSDL", "(II)V");
@@ -4779,6 +4970,7 @@ index 30df36343..5e3cfbe93 100644
 +	JavaPlayVideo = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "playVideo", "(Ljava/lang/String;)V");
 +	JavaShowImage = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "showImage", "(Ljava/lang/String;)V");
 +	JavaSetFloatingWindowsHidden = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setFloatingWindowsHidden", "(I)V");
++	JavaSetDisplayFrameRate = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setDisplayFrameRate", "(F)V");
 +	JavaCloseFloatingWindows = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "closeFloatingWindows", "()V");
 +	JavaOpenBrowser = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "openBrowser", "(Ljava/lang/String;II)V");
 +	JavaSetBrowserDownloadDir = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setBrowserDownloadDir", "(Ljava/lang/String;)V");
@@ -4790,7 +4982,7 @@ index 30df36343..5e3cfbe93 100644
  	JavaSetCapturedMousePosition = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setCapturedMousePosition", "(II)V");
  
  	ANDROID_InitOSKeymap();
-@@ -686,6 +711,227 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
+@@ -686,6 +746,235 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaRequestSetConfigOption, (jint)option, (jint)value );
  }
  
@@ -4882,6 +5074,14 @@ index 30df36343..5e3cfbe93 100644
 +	if( !JavaEnv || !JavaRenderer || !JavaCloseFloatingWindows )
 +		return;
 +	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaCloseFloatingWindows );
++}
++
++void SDLCALL SDL_ANDROID_SetDisplayFrameRate(float hz)
++{
++	JNIEnv *JavaEnv = GetJavaEnvAttached();
++	if( !JavaEnv || !JavaRenderer || !JavaSetDisplayFrameRate )
++		return;
++	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaSetDisplayFrameRate, (jfloat) hz );
 +}
 +
 +void SDLCALL SDL_ANDROID_SetFloatingWindowsHidden(int hide)
@@ -5018,7 +5218,7 @@ index 30df36343..5e3cfbe93 100644
  void SDLCALL SDL_ANDROID_OpenExternalWebBrowser(const char *url)
  {
  	SDL_ANDROID_OpenExternalApp(NULL, NULL, url);
-@@ -697,6 +943,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
+@@ -697,6 +986,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaSetSystemMousePointerVisible, (jint)visible );
  }
  
@@ -5033,6 +5233,19 @@ index 30df36343..5e3cfbe93 100644
  void SDLCALL SDL_ANDROID_SetCapturedMousePosition(int x, int y)
  {
  	JNIEnv *JavaEnv = GetJavaEnv();
+diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h
+index 49663261c..8035bca20 100644
+--- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h
++++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h
+@@ -43,6 +43,8 @@ extern int SDL_ANDROID_sRealWindowHeight;
+ extern int SDL_ANDROID_sFakeWindowWidth; // SDL 1.2 only
+ extern int SDL_ANDROID_sFakeWindowHeight; // SDL 1.2 only
+ extern int SDL_ANDROID_ScreenKeep43Ratio;
++extern int SDL_ANDROID_ScreenAspectW, SDL_ANDROID_ScreenAspectH;
++extern int SDL_ANDROID_FitScreenAspect(void);
+ extern int SDL_ANDROID_TouchscreenCalibrationWidth;
+ extern int SDL_ANDROID_TouchscreenCalibrationHeight;
+ extern int SDL_ANDROID_TouchscreenCalibrationX;
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_touchscreenkeyboard.c b/project/jni/sdl-1.2/src/video/android/SDL_touchscreenkeyboard.c
 index 34787ac17..79dfc3a75 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_touchscreenkeyboard.c
@@ -5099,6 +5312,74 @@ index 34787ac17..79dfc3a75 100644
  	}
  	return 0;
  }
+diff --git a/project/jni/sdl-1.2/src/video/android/SDL_video.c b/project/jni/sdl-1.2/src/video/android/SDL_video.c
+index 488a421b8..d0eb149aa 100644
+--- a/project/jni/sdl-1.2/src/video/android/SDL_video.c
++++ b/project/jni/sdl-1.2/src/video/android/SDL_video.c
+@@ -2521,8 +2521,8 @@ SDL_RenderDrawPoints(const SDL_Point * points, int count)
+     }
+ 
+ #if SDL_VIDEO_RENDER_RESIZE
+-    realW = renderer->window->display->desktop_mode.w - renderer->window->x;
+-    realH = renderer->window->display->desktop_mode.h - renderer->window->y;
++    realW = renderer->window->display->desktop_mode.w - 2 * renderer->window->x;
++    realH = renderer->window->display->desktop_mode.h - 2 * renderer->window->y;
+     fakeW = renderer->window->w;
+     fakeH = renderer->window->h;
+     //if( fakeW > realW || fakeH > realH )
+@@ -2580,8 +2580,8 @@ SDL_RenderDrawLines(const SDL_Point * points, int count)
+     }
+ 
+ #if SDL_VIDEO_RENDER_RESIZE
+-    realW = renderer->window->display->desktop_mode.w - renderer->window->x;
+-    realH = renderer->window->display->desktop_mode.h - renderer->window->y;
++    realW = renderer->window->display->desktop_mode.w - 2 * renderer->window->x;
++    realH = renderer->window->display->desktop_mode.h - 2 * renderer->window->y;
+     fakeW = renderer->window->w;
+     fakeH = renderer->window->h;
+     //if( fakeW > realW || fakeH > realH )
+@@ -2649,8 +2649,8 @@ SDL_RenderDrawRects(const SDL_Rect ** rects, int count)
+     }
+ 
+ #if SDL_VIDEO_RENDER_RESIZE
+-    realW = renderer->window->display->desktop_mode.w - renderer->window->x;
+-    realH = renderer->window->display->desktop_mode.h - renderer->window->y;
++    realW = renderer->window->display->desktop_mode.w - 2 * renderer->window->x;
++    realH = renderer->window->display->desktop_mode.h - 2 * renderer->window->y;
+     fakeW = renderer->window->w;
+     fakeH = renderer->window->h;
+     //if( fakeW > realW || fakeH > realH )
+@@ -2729,8 +2729,8 @@ SDL_RenderFillRects(const SDL_Rect ** rects, int count)
+     }
+ 
+ #if SDL_VIDEO_RENDER_RESIZE
+-    realW = renderer->window->display->desktop_mode.w - renderer->window->x;
+-    realH = renderer->window->display->desktop_mode.h - renderer->window->y;
++    realW = renderer->window->display->desktop_mode.w - 2 * renderer->window->x;
++    realH = renderer->window->display->desktop_mode.h - 2 * renderer->window->y;
+     fakeW = renderer->window->w;
+     fakeH = renderer->window->h;
+     //if( fakeW > realW || fakeH > realH )
+@@ -2828,8 +2828,8 @@ SDL_RenderCopy(SDL_Texture * texture, const SDL_Rect * srcrect,
+     }
+ 
+ #if SDL_VIDEO_RENDER_RESIZE
+-    realW = window->display->desktop_mode.w - renderer->window->x;
+-    realH = window->display->desktop_mode.h - renderer->window->y;
++    realW = window->display->desktop_mode.w - 2 * renderer->window->x;
++    realH = window->display->desktop_mode.h - 2 * renderer->window->y;
+     fakeW = window->w;
+     fakeH = window->h;
+     //if( fakeW > realW || fakeH > realH )
+@@ -2844,8 +2844,6 @@ SDL_RenderCopy(SDL_Texture * texture, const SDL_Rect * srcrect,
+         real_dstrect.h -= real_dstrect.y;
+         real_dstrect.x += renderer->window->x;
+         real_dstrect.y += renderer->window->y;
+-        real_dstrect.w -= renderer->window->x;
+-        real_dstrect.h -= renderer->window->y;
+         //__android_log_print(ANDROID_LOG_INFO, "libSDL", "SDL_RenderCopy src %d:%d:%d:%d dst %d:%d:%d:%d realWH %d:%d",
+         //    (int)real_srcrect.x, (int)real_srcrect.y, (int)real_srcrect.w, (int)real_srcrect.h,
+         //    (int)real_dstrect.x, (int)real_dstrect.y, (int)real_dstrect.w, (int)real_dstrect.h, (int)realW, (int)realH);
 diff --git a/project/jni/sdl-1.2/src/video/android/keymap.c b/project/jni/sdl-1.2/src/video/android/keymap.c
 index 400c01b8a..4dda29cd2 100644
 --- a/project/jni/sdl-1.2/src/video/android/keymap.c

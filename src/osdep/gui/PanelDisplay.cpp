@@ -11,6 +11,8 @@
 #endif
 #include "SelectorEntry.hpp"
 #include "UaeCheckBox.hpp"
+#include "UaeDropDown.hpp"
+#include "GenericListModel.h"
 
 #include "sysconfig.h"
 #include "sysdeps.h"
@@ -43,7 +45,12 @@ static gcn::Slider* sldVertPos;
 static gcn::UaeCheckBox* chkLineDbl;
 static gcn::UaeCheckBox* chkFrameskip;
 #ifdef ANDROIDSDL
-static gcn::UaeCheckBox* chkKeepAspectRatio;
+// keepAspectRatio: 0 = the whole screen, 1 = 4:3 (narrower modes keep their
+// own shape), 2 = each mode in its own shape (pandora_gfx.cpp screen_shape)
+static gcn::Label* lblScreenRatio;
+static gcn::UaeDropDown* cboScreenRatio;
+static const TCHAR* screenRatioLabels[] = { _T("Stretch"), _T("4:3"), _T("Correct") };
+static gcn::GenericListModel screenRatioList(screenRatioLabels, 3);
 extern void gui_set_screen_ratio(int keep);
 static gcn::UaeCheckBox* chkExternalMonitor;
 static gcn::Label* lblExternalMonitor;
@@ -107,7 +114,7 @@ static void RefreshPanelDisplay(void)
   chkLineDbl->setSelected(workprefs.gfx_vresolution != VRES_NONDOUBLE);
   chkFrameskip->setSelected(workprefs.gfx_framerate);
 #ifdef ANDROIDSDL
-  chkKeepAspectRatio->setSelected(workprefs.keepAspectRatio != 0);
+  cboScreenRatio->setSelected(std::min(std::max(workprefs.keepAspectRatio, 0), 2));
   chkExternalMonitor->setSelected(workprefs.externalMonitor != 0);
 #endif
 }
@@ -180,9 +187,11 @@ class AmigaScreenActionListener : public gcn::ActionListener
 
       }
 #ifdef ANDROIDSDL
-      else if (actionEvent.getSource() == chkKeepAspectRatio) {
-        workprefs.keepAspectRatio = chkKeepAspectRatio->isSelected() ? 1 : 0;
-        gui_set_screen_ratio(workprefs.keepAspectRatio);
+      else if (actionEvent.getSource() == cboScreenRatio) {
+        if (workprefs.keepAspectRatio != cboScreenRatio->getSelected()) {
+          workprefs.keepAspectRatio = cboScreenRatio->getSelected();
+          gui_set_screen_ratio(workprefs.keepAspectRatio);
+        }
 
       } else if (actionEvent.getSource() == chkExternalMonitor) {
         workprefs.externalMonitor = chkExternalMonitor->isSelected() ? 1 : 0;
@@ -271,9 +280,12 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
   chkFrameskip->addActionListener(amigaScreenActionListener);
 
 #ifdef ANDROIDSDL
-  chkKeepAspectRatio = new gcn::UaeCheckBox("Keep 4:3 screen ratio");
-  chkKeepAspectRatio->setId("KeepAspect");
-  chkKeepAspectRatio->addActionListener(amigaScreenActionListener);
+  lblScreenRatio = new gcn::Label("Screen ratio:");
+  cboScreenRatio = new gcn::UaeDropDown(&screenRatioList);
+  cboScreenRatio->setSize(100, DROPDOWN_HEIGHT);
+  cboScreenRatio->setBaseColor(gui_baseCol);
+  cboScreenRatio->setId("KeepAspect");
+  cboScreenRatio->addActionListener(amigaScreenActionListener);
 
   chkExternalMonitor = new gcn::UaeCheckBox("Use External Display");
   chkExternalMonitor->setId("ExternalMonitor");
@@ -322,10 +334,15 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
   category.panel->add(chkFrameskip, DISTANCE_BORDER, posY);
 #ifdef ANDROIDSDL
   posY += chkFrameskip->getHeight() + DISTANCE_NEXT_Y;
-  category.panel->add(chkKeepAspectRatio, DISTANCE_BORDER, posY);
-  posY += chkKeepAspectRatio->getHeight() + DISTANCE_NEXT_Y;
-  category.panel->add(chkExternalMonitor, DISTANCE_BORDER, posY);
-  category.panel->add(lblExternalMonitor, DISTANCE_BORDER + 230, posY);
+  {
+    // The list opens over the line below, so it is added after it
+    int ratioY = posY;
+    posY += cboScreenRatio->getHeight() + DISTANCE_NEXT_Y;
+    category.panel->add(chkExternalMonitor, DISTANCE_BORDER, posY);
+    category.panel->add(lblExternalMonitor, DISTANCE_BORDER + 230, posY);
+    category.panel->add(lblScreenRatio, DISTANCE_BORDER, ratioY + 2);
+    category.panel->add(cboScreenRatio, DISTANCE_BORDER + lblScreenRatio->getWidth() + 8, ratioY);
+  }
 #endif
 
   RefreshPanelDisplay();
@@ -351,7 +368,8 @@ void ExitPanelDisplay(const struct _ConfigCategory& category)
   delete grpAmigaScreen;
   delete chkLineDbl;
 #ifdef ANDROIDSDL
-  delete chkKeepAspectRatio;
+  delete lblScreenRatio;
+  delete cboScreenRatio;
   delete chkExternalMonitor;
   delete lblExternalMonitor;
   chkExternalMonitor = NULL;
@@ -386,5 +404,12 @@ bool HelpPanelDisplay(std::vector<std::string> &helptext)
   helptext.push_back(" ");
   helptext.push_back("When you activate \"Frameskip\", only every second frame is drawn. This will improve performance and some");
   helptext.push_back("more games are playable.");
+#ifdef ANDROIDSDL
+  helptext.push_back(" ");
+  helptext.push_back("\"Screen ratio\": \"Stretch\" fills the whole screen. \"4:3\" shows a screen narrower than the device in its");
+  helptext.push_back("own shape and squeezes a wider one to 4:3. \"Correct\" shows every mode in its real shape, with black bars:");
+  helptext.push_back("the Amiga's screens as on a PAL or NTSC monitor, RTG modes with square pixels - except 320 or 640 wide");
+  helptext.push_back("and 200, 256, 400 or 512 high, which are shown like the Amiga's own.");
+#endif
   return true;
 }
