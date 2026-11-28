@@ -39,6 +39,7 @@ static uae_u16 serdatr;
 #define MIDI_BYTE_HSYNCS 5
 static bool midi_failed;
 static int midi_rx_wait;
+static bool midi_rx_pending; // a byte is in SERDATR, the Amiga has not cleared RBF yet
 
 static bool midi_active(void)
 {
@@ -161,11 +162,17 @@ void serial_hsynchandler (void)
 	// it clears RBF in INTREQ.
 	if (midi_active()) {
 		uae_u8 b;
+		midi_host_poll();
+		if (midi_rx_pending && !(intreq & 0x0800)) {
+			midi_rx_pending = false;
+			midi_host_taken();
+		}
 		if (midi_rx_wait > 0)
 			midi_rx_wait--;
 		else if (!(intreq & 0x0800) && midi_host_in(&b)) {
 			serdatr = b | 0x100;
 			INTREQ(0x8000 | 0x0800);
+			midi_rx_pending = true;
 			midi_rx_wait = MIDI_BYTE_HSYNCS;
 		}
 	}

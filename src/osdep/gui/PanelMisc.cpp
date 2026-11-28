@@ -62,16 +62,20 @@ static gcn::UaeCheckBox* chkMasterWP;
 static gcn::UaeCheckBox* chkMidi;
 static gcn::UaeCheckBox* chkKeyboardAmiga;
 
+static gcn::Label* lblMidiCounts;
+
 /* What MIDI goes to under its checkbox; a device can come or go while the
-   menu shows, so it looks again now and then */
+   menu shows, so it looks again now and then. Below it, the bytes sent,
+   received and read by the Amiga, to see where they stop. */
 class MidiStatusLabel : public gcn::Label
 {
 public:
   MidiStatusLabel() : gcn::Label(""), frames(0) {}
   void update(void)
   {
-    TCHAR out[128], in[128], text[300];
+    TCHAR out[128], in[128], text[300], counts[100];
     frames = 30;
+    counts[0] = 0;
     if (!workprefs.midi_serial)
       text[0] = 0;
     else if (!midi_host_is_open())
@@ -93,9 +97,17 @@ public:
         _sntprintf(text, sizeof text, _T("In: %s"), in);
       else
         _sntprintf(text, sizeof text, _T("Out: %s, in: %s"), out, in);
+      unsigned int nout, nin, nlost, ntaken;
+      midi_host_counts(&nout, &nin, &nlost, &ntaken);
+      if (nlost)
+        _sntprintf(counts, sizeof counts, _T("Out %u  In %u  Read %u  Lost %u"), nout, nin, ntaken, nlost);
+      else
+        _sntprintf(counts, sizeof counts, _T("Out %u  In %u  Read %u"), nout, nin, ntaken);
     }
     if (getCaption() != text)
       setCaption(text);
+    if (lblMidiCounts->getCaption() != counts)
+      lblMidiCounts->setCaption(counts);
   }
   virtual void logic(void)
   {
@@ -352,6 +364,8 @@ void InitPanelMisc(const struct _ConfigCategory& category)
   chkMidi->addActionListener(miscActionListener);
   lblMidiStatus = new MidiStatusLabel();
   lblMidiStatus->setSize(230, LABEL_HEIGHT);
+  lblMidiCounts = new gcn::Label("");
+  lblMidiCounts->setSize(230, LABEL_HEIGHT);
 
   chkKeyboardAmiga = new gcn::UaeCheckBox("Keyboard: no joystick keys");
   chkKeyboardAmiga->setId("KeyboardAmiga");
@@ -394,7 +408,9 @@ void InitPanelMisc(const struct _ConfigCategory& category)
   category.panel->add(chkMidi, DISTANCE_BORDER, posY);
   posY += chkMidi->getHeight() + 4;
   category.panel->add(lblMidiStatus, DISTANCE_BORDER + 24, posY);
-  posY += lblMidiStatus->getHeight() + DISTANCE_NEXT_Y;
+  posY += lblMidiStatus->getHeight() + 2;
+  category.panel->add(lblMidiCounts, DISTANCE_BORDER + 24, posY);
+  posY += lblMidiCounts->getHeight() + DISTANCE_NEXT_Y;
 #ifdef ANDROIDSDL
   category.panel->add(lblResetDelay, DISTANCE_BORDER, posY + 2);
   category.panel->add(cboResetDelay, DISTANCE_BORDER + lblResetDelay->getWidth() + 8, posY);
@@ -466,6 +482,7 @@ void ExitPanelMisc(const struct _ConfigCategory& category)
   delete chkMidi;
   delete chkKeyboardAmiga;
   delete lblMidiStatus;
+  delete lblMidiCounts;
   delete lblMenuTheme;
   delete cboMenuTheme;
 #ifdef ANDROIDSDL

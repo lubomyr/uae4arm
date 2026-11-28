@@ -13,6 +13,54 @@
 
 #include "midi_host.h"
 
+/* Bytes received, waiting for the Amiga, and how many went each way since
+   opening: for the menu, to see where bytes stop */
+static uae_u8 in_buf[4096];
+static int in_read, in_write;
+static unsigned int count_out, count_in, count_lost, count_taken;
+
+static void counts_reset(void)
+{
+	in_read = in_write = 0;
+	count_out = count_in = count_lost = count_taken = 0;
+}
+
+static void in_put(const uae_u8 *b, int n)
+{
+	for (int i = 0; i < n; i++) {
+		int next = (in_write + 1) % (int)sizeof in_buf;
+		count_in++;
+		if (next == in_read) {
+			count_lost++; // full; the Amiga is not reading
+			continue;
+		}
+		in_buf[in_write] = b[i];
+		in_write = next;
+	}
+}
+
+bool midi_host_in(uae_u8 *b)
+{
+	if (in_read == in_write)
+		return false;
+	*b = in_buf[in_read];
+	in_read = (in_read + 1) % (int)sizeof in_buf;
+	return true;
+}
+
+void midi_host_taken(void)
+{
+	count_taken++;
+}
+
+void midi_host_counts(unsigned int *out, unsigned int *in, unsigned int *lost, unsigned int *taken)
+{
+	*out = count_out;
+	*in = count_in;
+	*lost = count_lost;
+	*taken = count_taken;
+}
+
 #ifdef LINUX_HOST
 
 #include <alsa/asoundlib.h>
@@ -20,10 +68,6 @@
 static snd_seq_t *seq;
 static int port = -1;
 static snd_midi_event_t *encoder, *decoder;
-
-/* Bytes received, waiting for the Amiga */
-static uae_u8 in_buf[4096];
-static int in_read, in_write;
 
 static void connect_to_synth(void)
 {
@@ -76,7 +120,7 @@ bool midi_host_open(void)
 	}
 	// The Amiga parses running status itself; give it every status byte
 	snd_midi_event_no_status(decoder, 1);
-	in_read = in_write = 0;
+	counts_reset();
 	connect_to_synth();
 	return true;
 }
@@ -133,6 +177,7 @@ void midi_host_out(uae_u8 b)
 
 	if (!seq)
 		return;
+	count_out++;
 	snd_seq_ev_clear(&ev);
 	if (snd_midi_event_encode_byte(encoder, b, &ev) != 1)
 		return; // not a whole message yet
@@ -142,29 +187,19 @@ void midi_host_out(uae_u8 b)
 	snd_seq_event_output_direct(seq, &ev);
 }
 
-bool midi_host_in(uae_u8 *b)
+void midi_host_poll(void)
 {
 	if (!seq)
-		return false;
-	while (in_read == in_write && snd_seq_event_input_pending(seq, 1) > 0) {
+		return;
+	while (snd_seq_event_input_pending(seq, 1) > 0) {
 		snd_seq_event_t *ev;
 		uae_u8 bytes[1024];
 		if (snd_seq_event_input(seq, &ev) < 0)
 			break;
 		long n = snd_midi_event_decode(decoder, bytes, sizeof bytes, ev);
-		for (long i = 0; i < n; i++) {
-			int next = (in_write + 1) % (int)sizeof in_buf;
-			if (next == in_read)
-				break; // full; the Amiga is not reading
-			in_buf[in_write] = bytes[i];
-			in_write = next;
-		}
+		if (n > 0)
+			in_put(bytes, (int)n);
 	}
-	if (in_read == in_write)
-		return false;
-	*b = in_buf[in_read];
-	in_read = (in_read + 1) % (int)sizeof in_buf;
-	return true;
 }
 
 #elif defined(ANDROIDSDL)
@@ -208,6 +243,7 @@ bool midi_host_open(void)
 		return false;
 	}
 	msg_len = 0;
+	counts_reset();
 	running_status = 0;
 	in_sysex = false;
 	midi_open = true;
@@ -237,6 +273,7 @@ void midi_host_out(uae_u8 b)
 {
 	if (!midi_open)
 		return;
+	count_out++;
 	if (b >= 0xf8) {
 		// Real time, can come between the bytes of any message
 		SDL_ANDROID_MidiSend(&b, 1);
@@ -289,11 +326,14 @@ void midi_host_out(uae_u8 b)
 	}
 }
 
-bool midi_host_in(uae_u8 *b)
+void midi_host_poll(void)
 {
+	uae_u8 bytes[256];
+	int n;
 	if (!midi_open)
-		return false;
-	return SDL_ANDROID_MidiReceive(b, 1) == 1;
+		return;
+	while ((n = SDL_ANDROID_MidiReceive(bytes, sizeof bytes)) > 0)
+		in_put(bytes, n);
 }
 
 #else
@@ -321,9 +361,8 @@ void midi_host_out(uae_u8 b)
 {
 }
 
-bool midi_host_in(uae_u8 *b)
+void midi_host_poll(void)
 {
-	return false;
 }
 
 #endif
