@@ -1,20 +1,23 @@
 #!/bin/sh
 # Builds the Amiga tools into ../amigaApps, where they are kept ready to copy
-# to an Amiga drive; needs binutils-m68k-linux-gnu
+# to an Amiga drive: the ones showing things in a window of the Amiga in
+# HostApps, the ones opening a floating Android window in AndroidFloatingApps;
+# needs binutils-m68k-linux-gnu
 set -e
 cd "$(dirname "$0")"
-mkdir -p ../amigaApps
+mkdir -p ../amigaApps/HostApps ../amigaApps/AndroidFloatingApps
 for t in AndroidPlay AndroidBrowser AndroidView HostPlay HostBrowser; do
+	case $t in Host*) dir=HostApps ;; *) dir=AndroidFloatingApps ;; esac
 	m68k-linux-gnu-as -m68000 -o $t.o $t.s
 	m68k-linux-gnu-objcopy -O binary -j .text $t.o $t.bin
-	python3 hunk.py $t.bin ../amigaApps/$t
+	python3 hunk.py $t.bin ../amigaApps/$dir/$t
 	rm -f $t.o $t.bin
 done
 
 # HostView is HostPlay for pictures, from the same source
 m68k-linux-gnu-as -m68000 --defsym HOSTVIEW=1 -o HostView.o HostPlay.s
 m68k-linux-gnu-objcopy -O binary -j .text HostView.o HostView.bin
-python3 hunk.py HostView.bin ../amigaApps/HostView
+python3 hunk.py HostView.bin ../amigaApps/HostApps/HostView
 rm -f HostView.o HostView.bin
 
 # Libraries need their ROMTag relocated: linked at 0, with the relocations

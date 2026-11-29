@@ -141,7 +141,8 @@ Notes
   diff against commit 85bce3b of its repository (step 7).
 - amiga/build.sh builds the Amiga tools (AndroidPlay, AndroidBrowser,
   AndroidView, HostPlay, HostBrowser, and HostView from HostPlay.s with
-  HOSTVIEW set) into amigaApps/, and the MHI driver
+  HOSTVIEW set) into amigaApps/HostApps/ and amigaApps/AndroidFloatingApps/,
+  and the MHI driver
   mhiuae.library into amigaApps/Libs/MHI/, for LIBS:MHI/ of the Amiga.
 - amiga/makeicons.py draws the pictures of the icons in amigaApps/ (needs
   python3-pil): an 8-colour MagicWB image for any Workbench and a GlowIcon

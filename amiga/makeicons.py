@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Makes the pictures of the icons in ../amigaApps: each icon's 30x30 image in the 8
+# Makes the pictures of the icons in ../amigaApps (HostApps and AndroidFloatingApps,
+# by the mark): each icon's 30x30 image in the 8
 # colours of MagicWB (normal and selected), written over the one it has, and after the
 # icon a 46x46 GlowIcon (FORM ICON, which icon.library 44 - OS 3.5 on - shows instead).
 # The rest of an icon - its type, default tool, tool types - stays as it is.
@@ -8,6 +9,8 @@
 # sizes; the mark in the corner tells where the tool shows things: the robot of
 # Android for a window of Android, the Amiga's check mark (as Aminet marks software
 # for 68k) for a window of the Amiga.
+#
+# The drawers HostApps and AndroidFloatingApps get icons of their own, made anew.
 #
 # Usage: python3 makeicons.py [--preview sheet.png] [folder]
 # folder defaults to ../amigaApps; --preview draws the pictures, enlarged, into a
@@ -120,12 +123,6 @@ def picture(cv):
     cv.poly([(0.16,0.74),(0.36,0.42),(0.52,0.62),(0.62,0.50),(0.78,0.74)], fill='dark')
     cv.poly([(0.30,0.52),(0.36,0.42),(0.42,0.51)], fill='white')
 
-def search(cv):
-    cv.line([(0.58,0.58),(0.86,0.86)], 'black', 0.13)
-    cv.line([(0.60,0.60),(0.84,0.84)], 'brown', 0.07)
-    cv.ellipse(0.08,0.08,0.66,0.66, fill='white', outline='blue', width=0.08)
-    cv.arc(0.18,0.18,0.56,0.56, 200,260, 'sky', 0.05)
-
 def floppy(cv):
     cv.poly([(0.10,0.08),(0.78,0.08),(0.88,0.18),(0.88,0.90),(0.10,0.90)], fill='blue', outline='black')
     cv.rect(0.28,0.08,0.68,0.36, fill='light', outline='black', width=0.03)
@@ -135,18 +132,18 @@ def floppy(cv):
         y = 0.60 + i*0.09
         cv.line([(0.27,y),(0.71,y)], 'dark', 0.025)
 
+def drawer(cv):
+    # the Workbench's drawer: a cabinet with a drawer and its handle
+    cv.rect(0.10,0.30,0.84,0.88, fill='dark')
+    cv.poly([(0.06,0.26),(0.20,0.12),(0.94,0.12),(0.80,0.26)], fill='light', outline='black')
+    cv.poly([(0.80,0.26),(0.94,0.12),(0.94,0.70),(0.80,0.84)], fill='grey', outline='black')
+    cv.rect(0.06,0.26,0.80,0.84, fill='beige', outline='black', width=0.035)
+    cv.rect(0.14,0.36,0.72,0.74, fill='light', outline='black', width=0.03)
+    cv.rect(0.32,0.48,0.54,0.58, fill='black')
+
 def tube(cv):
     cv.rect(0.06,0.20,0.88,0.78, fill='red', outline='black', width=0.035, r=0.14)
     cv.poly([(0.38,0.33),(0.38,0.65),(0.64,0.49)], fill='white')
-
-def forum(cv):
-    cv.rect(0.04,0.08,0.66,0.50, fill='white', outline='black', width=0.035, r=0.08)
-    cv.poly([(0.16,0.50),(0.16,0.64),(0.30,0.50)], fill='white', outline='black')
-    cv.rect(0.30,0.36,0.92,0.76, fill='pink', outline='black', width=0.035, r=0.08)
-    cv.poly([(0.78,0.76),(0.78,0.90),(0.64,0.76)], fill='pink', outline='black')
-    for i in range(2):
-        cv.line([(0.12,0.20+i*0.12),(0.56,0.20+i*0.12)], 'dark', 0.03)
-        cv.line([(0.38,0.48+i*0.12),(0.84,0.48+i*0.12)], 'dark', 0.03)
 
 # --- the marks: Android or the Amiga's own window ---------------------------
 def tick(cv, x0, y0, s):
@@ -186,7 +183,7 @@ def android(cv, x0, y0, s):
     cv.ellipse(x0+s*0.62,y0+s*0.42,x0+s*0.74,y0+s*0.54, fill='black')
 
 PICTURES = {'browser':browser, 'browser_new':browser_new, 'video':video, 'picture':picture,
-            'search':search, 'floppy':floppy, 'tube':tube, 'forum':forum}
+            'floppy':floppy, 'tube':tube, 'drawer':drawer}
 
 # the selected look: darker, as pressed
 DARKER = {2:5, 5:4, 7:6, 6:4, 4:1, 3:3, 1:1, 0:0}
@@ -250,10 +247,10 @@ ICONS = {'AndroidBrowser':('browser','android'),'HostBrowser':('browser','host')
  'AndroidBrowserInNewWindow':('browser_new','android'),
  'AndroidVideoPlay':('video','android'),'HostVideoPlay':('video','host'),
  'AndroidImageView':('picture','android'),'HostImageView':('picture','host'),
- 'AndroidGoogle':('search','android'),'HostGoogle':('search','host'),
  'AndroidAminet':('floppy','android'),'HostAminet':('floppy','host'),
- 'AndroidYouTube':('tube','android'),'HostYouTube':('tube','host'),
- 'AndroidAmigaworld':('forum','android'),'HostAmigaworld':('forum','host')}
+ 'AndroidYouTube':('tube','android'),'HostYouTube':('tube','host')}
+# the drawers they are in, beside them in ../amigaApps
+DRAWERS = {'HostApps':('drawer','host'), 'AndroidFloatingApps':('drawer','android')}
 G = 46
 
 def planes(im, depth=3):
@@ -330,13 +327,32 @@ def write(path, pic, mark):
     open(path, 'wb').write(d)
 
 
+def write_drawer(path, pic, mark):
+    # a drawer's icon made anew: a DiskObject of type WBDRAWER with its DrawerData, both
+    # images, no default tool or tool types, the OS 2 drawer flags, and the GlowIcon
+    pn = render(pic, mark, 30, False); ps = selected(pn, False)
+    gadget = struct.pack('>IhhhhHHHIIIIIHI', 0, 0, 0, 30, 31, 6, 3, 1, 1, 1, 0, 0, 0, 0, 1)
+    d = struct.pack('>HH', 0xE310, 1) + gadget
+    d += struct.pack('>BBIIiiIII', 2, 0, 0, 0, -0x80000000, -0x80000000, 1, 0, 0)
+    # the window: where and how big it opens, the rest as Workbench fills it in
+    d += struct.pack('>hhhhBBIIIIIIIhhHHH', 60, 40, 360, 140, 255, 255, 0, 0, 0, 0, 0, 0, 0,
+                     90, 40, 0xffff, 0xffff, 1)
+    d += struct.pack('>ii', 0, 0)
+    for im in (pn, ps):
+        d += struct.pack('>hhhhhIBBI', 0, 0, 30, 30, 3, 1, 7, 0, 0) + planes(im)
+    d += struct.pack('>IH', 0, 0)      # dd_Flags, dd_ViewModes: as Workbench likes
+    gn = render(pic, mark, G, True)
+    d += glowform(gn, selected(gn, True))
+    open(path, 'wb').write(d)
+
+
 def preview(path):
     Z = 4; cols = 5; cw = 46*Z*2 + 30; ch = 46*Z + 30 + 30*Z
-    names = list(ICONS)
+    names = list(ICONS) + list(DRAWERS)
     sheet = Image.new('RGB', (cols*cw, ((len(names)+cols-1)//cols)*ch), MWB[0])
     d = ImageDraw.Draw(sheet)
     for k, name in enumerate(names):
-        pic, mark = ICONS[name]
+        pic, mark = ICONS.get(name) or DRAWERS[name]
         x = (k % cols)*cw + 10; y = (k // cols)*ch + 5
         g = render(pic, mark, G, True)
         for j, im in enumerate((g, selected(g, True))):
@@ -355,5 +371,9 @@ if __name__ == '__main__':
         sys.exit(0)
     folder = args[0] if args else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'amigaApps')
     for name, (pic, mark) in ICONS.items():
-        write(os.path.join(folder, name + '.info'), pic, mark)
+        sub = 'AndroidFloatingApps' if mark == 'android' else 'HostApps'
+        write(os.path.join(folder, sub, name + '.info'), pic, mark)
+        print(name)
+    for name, (pic, mark) in DRAWERS.items():
+        write_drawer(os.path.join(folder, name + '.info'), pic, mark)
         print(name)
