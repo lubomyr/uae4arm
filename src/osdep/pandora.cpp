@@ -129,7 +129,7 @@ void target_default_options (struct uae_prefs *p, int type)
 	p->mouseWithDpadSpeed = 1;
 	p->mouseWithDpadAccel = 0;
 	p->mouseButtonsAB = 0;
-	p->mouseHoldClick = -1;
+	p->mouseHoldClick = 350; // about the old drag before androidsdl 7c75c4704, without its stray drags
 #endif
 	p->midi_serial = false;
 	
