@@ -489,6 +489,10 @@ int mouseButtonsAB;
    mouse button, without mousehack: 200, 350 (by default), 500 or 700; -1 for
    the wrapper's own setting */
 int mouseHoldClick;
+/* How far a finger may move during a tap or a hold, without mousehack:
+   0 not at all, 1-3 small (by default), medium, large (1/16 of the screen
+   height) */
+int mouseTapTolerance;
 #endif
 /* MIDI through the serial port, to and from the host's MIDI */
 bool midi_serial;

@@ -344,6 +344,12 @@ static void update_onscreen_appearance()
       -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
   }
 
+  static int last_tap_tolerance = -1;
+  if (changed_prefs.mouseTapTolerance != last_tap_tolerance) {
+    last_tap_tolerance = changed_prefs.mouseTapTolerance;
+    SDL_ANDROID_SetTapTolerance(last_tap_tolerance);
+  }
+
   static int last_mouse_dpad_speed = -1;
   static int last_mouse_dpad_accel = -1;
   int on = changed_prefs.mouseWithDpad ? 1 : 0;

@@ -4427,7 +4427,7 @@ index a32209124..bdff81492 100755
          highlightColor.a = alpha;
          shadowColor = faceColor - 0x303030;
 diff --git a/project/jni/sdl-1.2/include/SDL_android.h b/project/jni/sdl-1.2/include/SDL_android.h
-index 14d8a4dd1..5a81290d4 100644
+index 14d8a4dd1..ede244eb7 100644
 --- a/project/jni/sdl-1.2/include/SDL_android.h
 +++ b/project/jni/sdl-1.2/include/SDL_android.h
 @@ -139,14 +139,88 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
@@ -4520,10 +4520,15 @@ index 14d8a4dd1..5a81290d4 100644
  extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int relativeMovement, int relativeMovementSpeed, int relativeMovementAcceleration,
  	int leftClickMode, int leftClickKey, int leftClickTimeout,
-@@ -159,6 +233,15 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -159,6 +233,20 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  
  extern DECLSPEC int SDLCALL SDL_ANDROID_GetMouseEmulationMode();
  
++/* How far a finger may move during a tap or a hold and it still clicks, for touch screens where a finger
++   cannot keep still: 0 = not at all (the default), 1-3 = small, medium, large - 3 being 1/16 of the screen
++   height, as it was before. More lets taps and double taps through, and drags more often by mistake. */
++extern DECLSPEC void SDLCALL SDL_ANDROID_SetTapTolerance(int level);
++
 +/* Non-zero when a real mouse or stylus is driving the pointer, rather than a
 +   finger - the coordinates are then absolute and need no emulation. */
 +extern DECLSPEC int SDLCALL SDL_ANDROID_GetHardwareMouseDetected();
@@ -4580,18 +4585,26 @@ index ad8a66a66..696412561 100644
  		if( !SDL_ANDROID_moveMouseWithKbActive )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-index 49cb6e867..8691e9116 100644
+index 49cb6e867..158fb1d04 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-@@ -140,6 +140,7 @@ int SDL_ANDROID_TouchscreenCalibrationHeight = 0;
+@@ -140,6 +140,15 @@ int SDL_ANDROID_TouchscreenCalibrationHeight = 0;
  int SDL_ANDROID_TouchscreenCalibrationX = 0;
  int SDL_ANDROID_TouchscreenCalibrationY = 0;
  static int leftClickTimeout = 0;
 +static int settingsLeftClickTimeout = 0; // as the settings menu set it, for SDL_ANDROID_SetMouseEmulationMode()
++// How far the pointer may move during a tap or a hold and it still is one: 0 = not at all, as since
++// 6a0de6ca9, up to 3 = 1/16 of the screen height, as before it. See SDL_ANDROID_SetTapTolerance().
++static int tapTolerance = 0;
++static int TapTolerancePixels()
++{
++	static const int divisor[4] = { 0, 48, 32, 16 };
++	return tapTolerance > 0 ? SDL_ANDROID_sFakeWindowHeight / divisor[tapTolerance] : 0;
++}
  static int rightClickTimeout = 0;
  static int mouseInitialX = -1;
  static int mouseInitialY = -1;
-@@ -324,6 +325,7 @@ static void AdjustTouchScreenCalibration( jint *xx, jint *yy )
+@@ -324,6 +333,7 @@ static void AdjustTouchScreenCalibration( jint *xx, jint *yy )
  #if SDL_VIDEO_RENDER_RESIZE
  	// Translate mouse coordinates
  	x -= (SDL_ANDROID_sRealWindowWidth - SDL_ANDROID_sWindowWidth) / 2;
@@ -4599,7 +4612,27 @@ index 49cb6e867..8691e9116 100644
  	x = x * SDL_ANDROID_sFakeWindowWidth / SDL_ANDROID_sWindowWidth;
  	y = y * SDL_ANDROID_sFakeWindowHeight / SDL_ANDROID_sWindowHeight;
  	if( x < 0 )
-@@ -1031,15 +1033,20 @@ JAVA_EXPORT_NAME(DemoGLSurfaceView_nativeKey) ( JNIEnv*  env, jobject thiz, jint
+@@ -567,8 +577,8 @@ static void ProcessMouseUp( int x, int y )
+ 
+ 	if( mouseInitialX >= 0 && mouseInitialY >= 0 && (
+ 		leftClickMethod == LEFT_CLICK_WITH_TAP || leftClickMethod == LEFT_CLICK_WITH_TAP_OR_TIMEOUT ) &&
+-		abs(mouseInitialX - x) <= 0 &&
+-		abs(mouseInitialY - y) <= 0 &&
++		abs(mouseInitialX - x) <= TapTolerancePixels() &&
++		abs(mouseInitialY - y) <= TapTolerancePixels() &&
+ 		!multitouchGestureBlockLeftClick &&
+ 		SDL_GetTicks() - mouseInitialTime < leftClickTimeout )
+ 	{
+@@ -657,7 +667,7 @@ static void ProcessMouseMove_Timeouts( int x, int y )
+ 		leftClickMethod == LEFT_CLICK_WITH_TIMEOUT || leftClickMethod == LEFT_CLICK_WITH_TAP ||
+ 		leftClickMethod == LEFT_CLICK_WITH_TAP_OR_TIMEOUT || rightClickMethod == RIGHT_CLICK_WITH_TIMEOUT ) )
+ 	{
+-		if( abs(mouseInitialX - x) > 0 || abs(mouseInitialY - y) > 0 )
++		if( abs(mouseInitialX - x) > TapTolerancePixels() || abs(mouseInitialY - y) > TapTolerancePixels() )
+ 		{
+ 			mouseInitialX = -1;
+ 			mouseInitialY = -1;
+@@ -1031,15 +1041,20 @@ JAVA_EXPORT_NAME(DemoGLSurfaceView_nativeKey) ( JNIEnv*  env, jobject thiz, jint
  	if( (int)keycode == SDLK_NO_REMAP || (keycode == SDLK_UNKNOWN && unicode == 0) )
  		return 0;
  
@@ -4622,7 +4655,7 @@ index 49cb6e867..8691e9116 100644
  	return 1;
  }
  
-@@ -1194,7 +1201,7 @@ JAVA_EXPORT_NAME(Settings_nativeSetMouseUsed) (JNIEnv* env, jobject thiz,
+@@ -1194,7 +1209,7 @@ JAVA_EXPORT_NAME(Settings_nativeSetMouseUsed) (JNIEnv* env, jobject thiz,
  	SDL_ANDROID_moveMouseWithKbAccel = MoveMouseWithJoystickAccel;
  	leftClickKey = LeftClickKeycode;
  	rightClickKey = RightClickKeycode;
@@ -4631,7 +4664,7 @@ index 49cb6e867..8691e9116 100644
  	rightClickTimeout = getClickTimeout(RightClickTimeout);
  	relativeMovement = RelativeMovement;
  	relativeMovementSpeed = RelativeMovementSpeed;
-@@ -1235,21 +1242,51 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -1235,21 +1250,56 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int _fingerHover, int _fingerHoverJitterFilter, int _generateSubframeTouchEvents
  )
  {
@@ -4675,6 +4708,11 @@ index 49cb6e867..8691e9116 100644
 +		SDL_ANDROID_moveMouseWithKbSpeed = _moveMouseWithJoystickSpeed + 1;
 +	if (_moveMouseWithJoystickAcceleration != -1)
 +		SDL_ANDROID_moveMouseWithKbAccel = _moveMouseWithJoystickAcceleration;
++}
++
++void SDLCALL SDL_ANDROID_SetTapTolerance(int level)
++{
++	tapTolerance = level < 0 ? 0 : level > 3 ? 3 : level;
  }
  
  int SDLCALL SDL_ANDROID_GetMouseEmulationMode() {
@@ -4688,7 +4726,7 @@ index 49cb6e867..8691e9116 100644
  typedef struct
  {
  		int leftClickMethod;
-@@ -1919,6 +1956,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
+@@ -1919,6 +1969,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
  	}
  }
  

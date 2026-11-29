@@ -62,6 +62,11 @@ static gcn::UaeDropDown* cboHoldClick;
 static const char *holdClickValues[] = { "Default", "200 ms", "350 ms", "500 ms", "700 ms" };
 static const int holdClickMs[] = { -1, 200, 350, 500, 700 };
 static gcn::GenericListModel holdClickList(holdClickValues, 5);
+// How far a finger may move during a tap or a hold
+static gcn::Label *lblTapTolerance;
+static gcn::UaeDropDown* cboTapTolerance;
+static const char *tapToleranceValues[] = { "Off", "Small", "Medium", "Large" };
+static gcn::GenericListModel tapToleranceList(tapToleranceValues, 4);
 #endif
   
 
@@ -169,6 +174,8 @@ static void RefreshPanelGamePort(void)
   cboHoldClick->setSelected(idx);
   // With mousehack the button goes down where the screen is touched
   cboHoldClick->setEnabled(workprefs.input_tablet != TABLET_MOUSEHACK);
+  cboTapTolerance->setSelected(workprefs.mouseTapTolerance < 0 ? 0 : (workprefs.mouseTapTolerance > 3 ? 3 : workprefs.mouseTapTolerance));
+  cboTapTolerance->setEnabled(workprefs.input_tablet != TABLET_MOUSEHACK);
 #endif
 }
 
@@ -287,6 +294,8 @@ class GamePortActionListener : public gcn::ActionListener
         workprefs.mouseWithDpadAccel = cboMouseDpadAccel->getSelected();
       } else if (actionEvent.getSource() == cboHoldClick) {
         workprefs.mouseHoldClick = holdClickMs[cboHoldClick->getSelected()];
+      } else if (actionEvent.getSource() == cboTapTolerance) {
+        workprefs.mouseTapTolerance = cboTapTolerance->getSelected();
       }
 #endif
     }
@@ -430,6 +439,14 @@ void InitPanelGamePort(const struct _ConfigCategory& category)
   cboHoldClick->setBaseColor(gui_baseCol);
   cboHoldClick->setId("cboHoldClick");
   cboHoldClick->addActionListener(gameportActionListener);
+  lblTapTolerance = new gcn::Label("Tolerance:");
+  lblTapTolerance->setSize(82, LABEL_HEIGHT);
+  lblTapTolerance->setAlignment(gcn::Graphics::RIGHT);
+  cboTapTolerance = new gcn::UaeDropDown(&tapToleranceList);
+  cboTapTolerance->setSize(80, DROPDOWN_HEIGHT);
+  cboTapTolerance->setBaseColor(gui_baseCol);
+  cboTapTolerance->setId("cboTapTolerance");
+  cboTapTolerance->addActionListener(gameportActionListener);
 #endif
     
   int posY = DISTANCE_BORDER;
@@ -464,6 +481,8 @@ void InitPanelGamePort(const struct _ConfigCategory& category)
 #ifdef ANDROIDSDL
   category.panel->add(lblHoldClick, DISTANCE_BORDER, posY);
   category.panel->add(cboHoldClick, sldMouseSpeed->getX(), posY);
+  category.panel->add(lblTapTolerance, 300, posY);
+  category.panel->add(cboTapTolerance, 300 + lblTapTolerance->getWidth() + 8, posY);
   posY += cboHoldClick->getHeight() + DISTANCE_NEXT_Y;
 #endif
 
@@ -513,6 +532,8 @@ void ExitPanelGamePort(const struct _ConfigCategory& category)
   delete cboMouseDpadAccel;
   delete lblHoldClick;
   delete cboHoldClick;
+  delete lblTapTolerance;
+  delete cboTapTolerance;
 #endif
   
   delete gameportActionListener;
@@ -544,6 +565,9 @@ bool HelpPanelGamePort(std::vector<std::string> &helptext)
   helptext.push_back(" ");
   helptext.push_back("\"Hold to click\" is how long a finger held still on the screen takes to press the left mouse button, to drag");
   helptext.push_back("an icon or a scroll bar, without mousehack. \"Default\" keeps the one of the app's mouse settings.");
+  helptext.push_back("\"Tolerance\" is how far the finger may move during a tap or a hold and it still clicks: for touch screens");
+  helptext.push_back("where taps and double taps often miss. Off is the strictest and drags least by mistake; Large is as it was before;");
+  helptext.push_back("Small by default.");
 #endif
   return true;
 }
