@@ -2505,7 +2505,7 @@ index 000000000..b4542c32d
 +	}
 +}
 diff --git a/project/java/MainActivity.java b/project/java/MainActivity.java
-index 69c7f86c2..4e82eb3ac 100644
+index 69c7f86c2..3abe5be37 100644
 --- a/project/java/MainActivity.java
 +++ b/project/java/MainActivity.java
 @@ -116,6 +116,7 @@ public class MainActivity extends Activity
@@ -2732,7 +2732,20 @@ index 69c7f86c2..4e82eb3ac 100644
  	// Mirrors the KEYCODE_BACK branch of DemoGLSurfaceView.onKeyUp().
  	// The mouse button case is not handled here: a right click remapped to BACK
  	// still arrives as a key event, so onKeyUp() keeps taking care of it.
-@@ -786,12 +952,14 @@ public class MainActivity extends Activity
+@@ -777,21 +943,24 @@ public class MainActivity extends Activity
+ 							return;
+ 						class BuiltInKeyboardView extends KeyboardView
+ 						{
+-							public boolean shift = false;
+-							public boolean alt = false;
+-							public TreeSet<Integer> stickyKeys = new TreeSet<Integer>();
++							// Shift, Alt and the sticky keys (builtinKeyboardShift and the rest)
++							// outlive the view: hiding the keyboard leaves those keys held in the
++							// application, so the keyboard shown again starts with the same layout
++							// and keys on.
+ 							public BuiltInKeyboardView(Context context, android.util.AttributeSet attrs)
+ 							{
+ 								super(context, attrs);
  							}
  							public boolean dispatchTouchEvent(final MotionEvent ev)
  							{
@@ -2750,7 +2763,36 @@ index 69c7f86c2..4e82eb3ac 100644
  									return super.dispatchTouchEvent(converted);
  								}
  								return false;
-@@ -829,7 +997,7 @@ public class MainActivity extends Activity
+@@ -806,13 +975,13 @@ public class MainActivity extends Activity
+ 							}
+ 							public void ChangeKeyboard()
+ 							{
+-								int idx = (shift ? 1 : 0) + (alt ? 2 : 0);
++								int idx = (builtinKeyboardShift ? 1 : 0) + (builtinKeyboardAlt ? 2 : 0);
+ 								setKeyboard(new Keyboard(MainActivity.this, TextInputKeyboardList[idx][keyboard]));
+ 								setPreviewEnabled(false);
+ 								setProximityCorrectionEnabled(false);
+ 								for (Keyboard.Key k: getKeyboard().getKeys())
+ 								{
+-									if (stickyKeys.contains(k.codes[0]))
++									if (builtinKeyboardStickyKeys.contains(k.codes[0]))
+ 									{
+ 										k.on = true;
+ 										invalidateAllKeys();
+@@ -823,13 +992,20 @@ public class MainActivity extends Activity
+ 						final BuiltInKeyboardView builtinKeyboard = new BuiltInKeyboardView(MainActivity.this, null);
+ 						builtinKeyboard.setAlpha(0.7f);
+ 						builtinKeyboard.ChangeKeyboard();
++						builtinKeyboardRefresh = new Runnable()
++						{
++							public void run()
++							{
++								builtinKeyboard.ChangeKeyboard();
++							}
++						};
+ 						builtinKeyboard.setOnKeyboardActionListener(new KeyboardView.OnKeyboardActionListener()
+ 						{
+ 							public void onPress(int key)
  							{
  								if (key == KeyEvent.KEYCODE_BACK)
  									return;
@@ -2759,7 +2801,31 @@ index 69c7f86c2..4e82eb3ac 100644
  									return;
  								for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
  								{
-@@ -873,6 +1041,16 @@ public class MainActivity extends Activity
+@@ -853,8 +1029,8 @@ public class MainActivity extends Activity
+ 								}
+ 								if (key == Keyboard.KEYCODE_SHIFT)
+ 								{
+-									builtinKeyboard.shift = ! builtinKeyboard.shift;
+-									if (builtinKeyboard.shift && !builtinKeyboard.alt)
++									builtinKeyboardShift = ! builtinKeyboardShift;
++									if (builtinKeyboardShift && !builtinKeyboardAlt)
+ 										mGLView.onKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT));
+ 									else
+ 										mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
+@@ -863,28 +1039,38 @@ public class MainActivity extends Activity
+ 								}
+ 								if (key == Keyboard.KEYCODE_ALT)
+ 								{
+-									builtinKeyboard.alt = ! builtinKeyboard.alt;
+-									if (builtinKeyboard.alt)
++									builtinKeyboardAlt = ! builtinKeyboardAlt;
++									if (builtinKeyboardAlt)
+ 										mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
+ 									else
+-										builtinKeyboard.shift = false;
++										builtinKeyboardShift = false;
+ 									builtinKeyboard.ChangeKeyboard();
+ 									return;
  								}
  								if (key < 0)
  									return;
@@ -2776,7 +2842,66 @@ index 69c7f86c2..4e82eb3ac 100644
  								for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
  								{
  									if (k.sticky && key == k.codes[0])
-@@ -1590,6 +1768,21 @@ public class MainActivity extends Activity
+ 									{
+ 										if (k.on)
+ 										{
+-											builtinKeyboard.stickyKeys.add(key);
++											builtinKeyboardStickyKeys.add(key);
+ 											mGLView.onKeyDown(key, new KeyEvent(KeyEvent.ACTION_DOWN, key));
+ 										}
+ 										else
+ 										{
+-											builtinKeyboard.stickyKeys.remove(key);
++											builtinKeyboardStickyKeys.remove(key);
+ 											mGLView.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
+ 										}
+ 										return;
+@@ -903,7 +1089,7 @@ public class MainActivity extends Activity
+ 								if (shifted)
+ 								{
+ 									mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
+-									builtinKeyboard.stickyKeys.remove(KeyEvent.KEYCODE_SHIFT_LEFT);
++									builtinKeyboardStickyKeys.remove(KeyEvent.KEYCODE_SHIFT_LEFT);
+ 									for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
+ 									{
+ 										if (k.sticky && k.codes[0] == KeyEvent.KEYCODE_SHIFT_LEFT && k.on)
+@@ -941,6 +1127,7 @@ public class MainActivity extends Activity
+ 						_videoLayout.removeView(_screenKeyboard);
+ 						_screenKeyboard = null;
+ 					}
++					builtinKeyboardRefresh = null;
+ 					getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+ 					_inputManager.hideSoftInputFromWindow(mGLView.getWindowToken(), 0);
+ 					DimSystemStatusBar.dim(_videoLayout, getWindow());
+@@ -952,6 +1139,27 @@ public class MainActivity extends Activity
+ 		mGLView.nativeScreenKeyboardShown( keyboardWithoutTextInputShown ? 1 : 0 );
+ 	}
+ 
++	// The application starts again - a reset, say: Shift, Alt and the sticky keys of the
++	// built-in keyboard go up, so its layout and what the application gets agree again.
++	public void resetScreenKeyboardState()
++	{
++		runOnUiThread(new Runnable()
++		{
++			public void run()
++			{
++				if (builtinKeyboardShift && !builtinKeyboardAlt)
++					mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
++				for (int key: builtinKeyboardStickyKeys)
++					mGLView.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
++				builtinKeyboardShift = false;
++				builtinKeyboardAlt = false;
++				builtinKeyboardStickyKeys.clear();
++				if (builtinKeyboardRefresh != null)
++					builtinKeyboardRefresh.run();
++			}
++		});
++	}
++
+ 	public void showScreenKeyboard(final String oldText)
+ 	{
+ 		if(Globals.CompatibilityHacksTextInputEmulatesHwKeyboard)
+@@ -1590,6 +1798,21 @@ public class MainActivity extends Activity
  		}
  	}
  
@@ -2798,6 +2923,17 @@ index 69c7f86c2..4e82eb3ac 100644
  	public void setSystemMousePointerVisible(int visible)
  	{
  		if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N)
+@@ -1616,6 +1839,10 @@ public class MainActivity extends Activity
+ 	public View _screenKeyboard = null;
+ 	private String _screenKeyboardHintMessage = null;
+ 	static boolean keyboardWithoutTextInputShown = false;
++	static boolean builtinKeyboardShift = false;
++	static boolean builtinKeyboardAlt = false;
++	static TreeSet<Integer> builtinKeyboardStickyKeys = new TreeSet<Integer>();
++	static Runnable builtinKeyboardRefresh = null; // Lays out the keyboard shown again, after a reset
+ 	private boolean sdlInited = false;
+ 	public static boolean ApplicationLibraryLoaded = false;
+ 
 diff --git a/project/java/Midi.java b/project/java/Midi.java
 new file mode 100644
 index 000000000..9b9ce94be
@@ -3560,7 +3696,7 @@ index c99131b2a..5210de167 100644
  	public static native void  nativeSetEnv(final String name, final String value);
  	public static native int   nativeChmod(final String name, int mode);
 diff --git a/project/java/Video.java b/project/java/Video.java
-index f0a437bb6..85e99de48 100644
+index f0a437bb6..9853d43fb 100644
 --- a/project/java/Video.java
 +++ b/project/java/Video.java
 @@ -81,6 +81,10 @@ abstract class DifferentTouchInput
@@ -3654,7 +3790,7 @@ index f0a437bb6..85e99de48 100644
  	public void restartMyself(String restartParams)
  	{
  		Intent intent = new Intent(context, RestartMainActivity.class);
-@@ -963,6 +999,67 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -963,6 +999,72 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  		Settings.setConfigOptionFromSDL(option, value);
  	}
  
@@ -3676,6 +3812,11 @@ index f0a437bb6..85e99de48 100644
 +	public void closeFloatingWindows() // Called from native code
 +	{
 +		context.closeFloatingWindows();
++	}
++
++	public void resetScreenKeyboardState() // Called from native code
++	{
++		context.resetScreenKeyboardState();
 +	}
 +
 +	public void setFloatingWindowsHidden(int hide) // Called from native code
@@ -3722,7 +3863,7 @@ index f0a437bb6..85e99de48 100644
  	private int PowerOf2(int i)
  	{
  		int value = 1;
-@@ -981,6 +1078,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -981,6 +1083,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  	public static native void nativeTextInput( int ascii, int unicode );
  	public static native void nativeTextInputFinished();
  	public static native void nativeClipboardChanged();
@@ -3730,7 +3871,7 @@ index f0a437bb6..85e99de48 100644
  
  	private MainActivity context = null;
  	public AccelerometerReader accelerometer = null;
-@@ -991,6 +1089,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -991,6 +1094,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  	private EGLSurface mEglSurface = null;
  	private EGLContext mEglContext = null;
  	private boolean mGlContextLost = false;
@@ -3738,7 +3879,7 @@ index f0a437bb6..85e99de48 100644
  	public boolean mGlSurfaceCreated = false;
  	public boolean mPaused = false;
  	private boolean mFirstTimeStart = true;
-@@ -1011,6 +1110,10 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1011,6 +1115,10 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		setContentDescription(context.getResources().getString(R.string.app_name));
  	}
  
@@ -3749,7 +3890,7 @@ index f0a437bb6..85e99de48 100644
  	@Override
  	public boolean onKeyDown(int keyCode, final KeyEvent event)
  	{
-@@ -1025,10 +1128,14 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1025,10 +1133,14 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				if( (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE )
  					mouseInput = true;
  			}
@@ -3767,7 +3908,7 @@ index f0a437bb6..85e99de48 100644
  				return true;
  			}
  			else if( mParent.keyboardWithoutTextInputShown )
-@@ -1036,6 +1143,12 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1036,6 +1148,12 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				return true;
  			}
  		}
@@ -3780,7 +3921,7 @@ index f0a437bb6..85e99de48 100644
  
  		if( nativeKey( keyCode, 1, event.getUnicodeChar(), DifferentTouchInput.processGamepadDeviceId(event.getDevice()) ) == 0 )
  			return super.onKeyDown(keyCode, event);
-@@ -1056,10 +1169,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1056,10 +1174,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				if( (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE )
  					mouseInput = true;
  			}
@@ -3793,7 +3934,7 @@ index f0a437bb6..85e99de48 100644
  				return true;
  			}
  			else if( mParent.keyboardWithoutTextInputShown )
-@@ -1068,6 +1182,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1068,6 +1187,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				return true;
  			}
  		}
@@ -3805,7 +3946,7 @@ index f0a437bb6..85e99de48 100644
  
  		if( nativeKey( keyCode, 0, event.getUnicodeChar(), DifferentTouchInput.processGamepadDeviceId(event.getDevice()) ) == 0 )
  			return super.onKeyUp(keyCode, event);
-@@ -1106,6 +1225,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1106,6 +1230,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  	@Override
  	public boolean onTouchEvent(final MotionEvent event)
  	{
@@ -3814,7 +3955,7 @@ index f0a437bb6..85e99de48 100644
  		if( mParent.keyboardWithoutTextInputShown && mParent._screenKeyboard != null &&
  			mParent._screenKeyboard.getY() <= event.getY() )
  		{
-@@ -1122,9 +1243,39 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1122,9 +1248,39 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		return true;
  	};
  
@@ -3854,7 +3995,7 @@ index f0a437bb6..85e99de48 100644
  		DifferentTouchInput.touchInput.processGenericEvent(event);
  		return true;
  	}
-@@ -1147,6 +1298,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1147,6 +1303,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		//				" W " + this.getWidth() + " H " + this.getHeight() + " getX " + event.getX() + " getY " + event.getY() +
  		//				" RelX " + event.getAxisValue(MotionEvent.AXIS_RELATIVE_X) + " RelY " + event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y) );
  
@@ -3862,7 +4003,7 @@ index f0a437bb6..85e99de48 100644
  		event.setLocation(DifferentTouchInput.capturedMouseX, DifferentTouchInput.capturedMouseY);
  		event.setAction(MotionEvent.ACTION_HOVER_MOVE);
  
-@@ -1165,6 +1317,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1165,6 +1322,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  	{
  		Log.v("SDL", "DemoGLSurfaceView::onPointerCaptureChange(): " + hasCapture);
  		super.onPointerCaptureChange(hasCapture);
@@ -3870,7 +4011,7 @@ index f0a437bb6..85e99de48 100644
  		DifferentTouchInput.capturedMouseX = this.getWidth() / 2;
  		DifferentTouchInput.capturedMouseY = this.getHeight() / 2;
  	}
-@@ -1210,12 +1363,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1210,12 +1368,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  			setFocusableInTouchMode(true);
  			setFocusable(true);
  			requestFocus();
@@ -4427,10 +4568,10 @@ index a32209124..bdff81492 100755
          highlightColor.a = alpha;
          shadowColor = faceColor - 0x303030;
 diff --git a/project/jni/sdl-1.2/include/SDL_android.h b/project/jni/sdl-1.2/include/SDL_android.h
-index 14d8a4dd1..ede244eb7 100644
+index 14d8a4dd1..fa63eac9d 100644
 --- a/project/jni/sdl-1.2/include/SDL_android.h
 +++ b/project/jni/sdl-1.2/include/SDL_android.h
-@@ -139,14 +139,88 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
+@@ -139,14 +139,91 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
  enum {
  	SDL_ANDROID_CONFIG_VIDEO_DEPTH_BPP = 0, /* Can be 16 or 24 for software video modes, OpenGL supports 16/24/32 */
  	SDL_ANDROID_CONFIG_VIDEO_ORIENTATION_PORTRAIT = 1, /* 0 = landscape screen orientation, 1 = portrait screen orientation */
@@ -4496,6 +4637,9 @@ index 14d8a4dd1..ede244eb7 100644
 +/* Closes the video, picture and web page windows: what the app showed in them is gone, as when
 +   it starts again. */
 +extern DECLSPEC void SDLCALL SDL_ANDROID_CloseFloatingWindows(void);
++/* Lets go of Shift, Alt and the sticky keys of the built-in on-screen keyboard and shows its
++   plain layout again, as when the app starts again: the keys it held are up there anyway. */
++extern DECLSPEC void SDLCALL SDL_ANDROID_ResetScreenKeyboardState(void);
 +
 +/* MIDI through the system's MIDI service, Android 6 and later: a USB MIDI device, or an app with a MIDI
 +   synthesizer. Bytes are raw MIDI; give whole messages to SDL_ANDROID_MidiSend(), some synthesizer apps want that.
@@ -4520,7 +4664,7 @@ index 14d8a4dd1..ede244eb7 100644
  extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int relativeMovement, int relativeMovementSpeed, int relativeMovementAcceleration,
  	int leftClickMode, int leftClickKey, int leftClickTimeout,
-@@ -159,6 +233,20 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -159,6 +236,20 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  
  extern DECLSPEC int SDLCALL SDL_ANDROID_GetMouseEmulationMode();
  
@@ -4852,7 +4996,7 @@ index 46e78dc81..cb19d9e2f 100644
  		for( i = 0; i < HwSurfaceCount; i++ )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
-index 002d0d9e0..090a89910 100644
+index 002d0d9e0..dab0019ad 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 @@ -32,6 +32,7 @@ If you compile this code with SDL 1.3 or newer, or use in some other way, the li
@@ -4902,7 +5046,7 @@ index 002d0d9e0..090a89910 100644
  SDL_Rect SDL_ANDROID_ForceClearScreenRect[4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
  int SDL_ANDROID_ForceClearScreenRectAmount = 0;
  
-@@ -91,7 +124,19 @@ static jmethodID JavaRequestCloudLoad = NULL;
+@@ -91,7 +124,20 @@ static jmethodID JavaRequestCloudLoad = NULL;
  static jmethodID JavaRequestOpenExternalApp = NULL;
  static jmethodID JavaRequestRestartMyself = NULL;
  static jmethodID JavaRequestSetConfigOption = NULL;
@@ -4912,6 +5056,7 @@ index 002d0d9e0..090a89910 100644
 +static jmethodID JavaShowImage = NULL;
 +static jmethodID JavaSetFloatingWindowsHidden = NULL;
 +static jmethodID JavaCloseFloatingWindows = NULL;
++static jmethodID JavaResetScreenKeyboardState = NULL;
 +static jmethodID JavaOpenBrowser = NULL;
 +static jmethodID JavaSetBrowserDownloadDir = NULL;
 +static jmethodID JavaMidiClose = NULL;
@@ -4922,7 +5067,7 @@ index 002d0d9e0..090a89910 100644
  static jmethodID JavaSetCapturedMousePosition = NULL;
  static int glContextLost = 0;
  static int showScreenKeyboardDeferred = 0;
-@@ -203,6 +248,7 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
+@@ -203,6 +249,7 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
  	SDL_ANDROID_ScreenKeep43Ratio = keepRatio;
  	if( SDL_ANDROID_ScreenKeep43Ratio )
  		SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
@@ -4930,7 +5075,7 @@ index 002d0d9e0..090a89910 100644
  
  	__android_log_print(ANDROID_LOG_INFO, "libSDL", "Physical screen resolution is %dx%d 43Ratio %d", w, h, keepRatio);
  }
-@@ -398,7 +444,19 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
+@@ -398,7 +445,20 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
  	JavaRequestOpenExternalApp = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "openExternalApp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
  	JavaRequestRestartMyself = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "restartMyself", "(Ljava/lang/String;)V");
  	JavaRequestSetConfigOption = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setConfigOptionFromSDL", "(II)V");
@@ -4940,6 +5085,7 @@ index 002d0d9e0..090a89910 100644
 +	JavaShowImage = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "showImage", "(Ljava/lang/String;)V");
 +	JavaSetFloatingWindowsHidden = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setFloatingWindowsHidden", "(I)V");
 +	JavaCloseFloatingWindows = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "closeFloatingWindows", "()V");
++	JavaResetScreenKeyboardState = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "resetScreenKeyboardState", "()V");
 +	JavaOpenBrowser = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "openBrowser", "(Ljava/lang/String;II)V");
 +	JavaSetBrowserDownloadDir = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setBrowserDownloadDir", "(Ljava/lang/String;)V");
 +	JavaMidiClose = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "midiClose", "()V");
@@ -4950,7 +5096,7 @@ index 002d0d9e0..090a89910 100644
  	JavaSetCapturedMousePosition = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setCapturedMousePosition", "(II)V");
  
  	ANDROID_InitOSKeymap();
-@@ -656,6 +714,227 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
+@@ -656,6 +716,235 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaRequestSetConfigOption, (jint)option, (jint)value );
  }
  
@@ -5042,6 +5188,14 @@ index 002d0d9e0..090a89910 100644
 +	if( !JavaEnv || !JavaRenderer || !JavaCloseFloatingWindows )
 +		return;
 +	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaCloseFloatingWindows );
++}
++
++void SDLCALL SDL_ANDROID_ResetScreenKeyboardState(void)
++{
++	JNIEnv *JavaEnv = GetJavaEnvAttached();
++	if( !JavaEnv || !JavaRenderer || !JavaResetScreenKeyboardState )
++		return;
++	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaResetScreenKeyboardState );
 +}
 +
 +void SDLCALL SDL_ANDROID_SetFloatingWindowsHidden(int hide)
@@ -5178,7 +5332,7 @@ index 002d0d9e0..090a89910 100644
  void SDLCALL SDL_ANDROID_OpenExternalWebBrowser(const char *url)
  {
  	SDL_ANDROID_OpenExternalApp(NULL, NULL, url);
-@@ -667,6 +946,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
+@@ -667,6 +956,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaSetSystemMousePointerVisible, (jint)visible );
  }
  

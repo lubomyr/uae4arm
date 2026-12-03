@@ -363,6 +363,7 @@ void emulib_host_reset(void)
 	copy_drop();
 #if defined(ANDROIDSDL)
 	SDL_ANDROID_CloseFloatingWindows();
+	SDL_ANDROID_ResetScreenKeyboardState();
 #endif
 }
 
