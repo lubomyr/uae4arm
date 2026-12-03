@@ -785,6 +785,53 @@ static bool SetVSyncRate(int hz)
 }
 
 
+#ifdef ANDROIDSDL
+// The on-screen controls changed while the Amiga runs - by UAE-Configuration
+// from a script, say - are shown at once, not first when the screen is opened
+// again (issue #65)
+static void check_prefs_changed_onscreen(void)
+{
+  bool changed = false;
+#define ONSCREEN_PREF(f) \
+  if (currprefs.f != changed_prefs.f) { currprefs.f = changed_prefs.f; changed = true; }
+  ONSCREEN_PREF(onScreen)
+  ONSCREEN_PREF(onScreen_textinput)
+  ONSCREEN_PREF(onScreen_dpad)
+  ONSCREEN_PREF(onScreen_button1)
+  ONSCREEN_PREF(onScreen_button2)
+  ONSCREEN_PREF(onScreen_button3)
+  ONSCREEN_PREF(onScreen_button4)
+  ONSCREEN_PREF(onScreen_button5)
+  ONSCREEN_PREF(onScreen_button6)
+  ONSCREEN_PREF(custom_position)
+  ONSCREEN_PREF(onScreen_size)
+  ONSCREEN_PREF(onScreen_theme)
+  ONSCREEN_PREF(onScreen_controlsize)
+  ONSCREEN_PREF(onScreen_drawsize)
+  ONSCREEN_PREF(onScreen_transparency)
+  ONSCREEN_PREF(floatingJoystick)
+  ONSCREEN_PREF(pos_x_textinput)
+  ONSCREEN_PREF(pos_y_textinput)
+  ONSCREEN_PREF(pos_x_dpad)
+  ONSCREEN_PREF(pos_y_dpad)
+  ONSCREEN_PREF(pos_x_button1)
+  ONSCREEN_PREF(pos_y_button1)
+  ONSCREEN_PREF(pos_x_button2)
+  ONSCREEN_PREF(pos_y_button2)
+  ONSCREEN_PREF(pos_x_button3)
+  ONSCREEN_PREF(pos_y_button3)
+  ONSCREEN_PREF(pos_x_button4)
+  ONSCREEN_PREF(pos_y_button4)
+  ONSCREEN_PREF(pos_x_button5)
+  ONSCREEN_PREF(pos_y_button5)
+  ONSCREEN_PREF(pos_x_button6)
+  ONSCREEN_PREF(pos_y_button6)
+#undef ONSCREEN_PREF
+  if (changed)
+    update_onscreen();
+}
+#endif
+
 int check_prefs_changed_gfx (void)
 {
   int changed = 0;
@@ -833,7 +880,11 @@ int check_prefs_changed_gfx (void)
 	// Not the correct place for this...
 	currprefs.filesys_limit = changed_prefs.filesys_limit;
 	currprefs.harddrive_read_only = changed_prefs.harddrive_read_only;
-  
+
+#ifdef ANDROIDSDL
+  check_prefs_changed_onscreen();
+#endif
+
   if(changed) {
     inputdevice_unacquire();
 		init_custom ();

@@ -3858,6 +3858,10 @@ static int cmdlineparser (const TCHAR *s, TCHAR *outp[], int max)
 		}
 		if (!quote && c == ' ')
 			doout = 1;
+		// "option=value" as in a config file, besides "option value": the
+		// first '=' of an option's name ends it (issue #65)
+		if (!quote && c == '=' && (cnt & 1) == 0)
+			doout = 1;
 		if (!doout) {
 			if (j >= 0) {
 				tmp1[j] = c;
