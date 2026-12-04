@@ -526,6 +526,10 @@ static int translate_pandora_keys(int sdlkeycode, int *sdlmodifier)
   
   switch(sdlkeycode) {
     case SDLK_PAGEUP: // button Y -> Space
+      // only as the Game Ports panel has it: Configuration #1-#4 map Y
+      // themselves, as joystick button.3 or the Keyboard's BUTTON Y (issue #65)
+      if (currprefs.input_selected_setting != GAMEPORT_INPUT_SETTINGS)
+        return 0;
       *sdlmodifier = KMOD_NONE;
       return AK_SPC;
 
