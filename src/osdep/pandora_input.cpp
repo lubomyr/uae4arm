@@ -752,7 +752,7 @@ struct inputdevice_functions inputdevicefunc_joystick = {
 };
 
 
-// gp: the game port's mapping laid over Configuration #1-#4. What the
+// gp: the game port's mapping laid over Configuration #1-#3. What the
 // configuration maps itself (port 0) is kept there, so that the first
 // buttons can be mapped too, not only those the port leaves free (issue #65).
 static bool setid (struct uae_input_device *uid, int i, int slot, int sub, int port, int evt, bool gp)

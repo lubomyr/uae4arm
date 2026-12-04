@@ -261,7 +261,7 @@ static void init_inputdlg_2 (void)
 			  chkAF->setSelected(false);
 		}
 	}
-	// A button the game port maps can be mapped in Configuration #1-#4 too,
+	// A button the game port maps can be mapped in Configuration #1-#3 too,
 	// and that mapping is kept over the port's (issue #65)
 	if (input_selected_widget < 0 || workprefs.input_selected_setting == GAMEPORT_INPUT_SETTINGS) {
     cboAmiga->setEnabled(false);
