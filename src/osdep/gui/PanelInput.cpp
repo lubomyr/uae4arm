@@ -261,7 +261,9 @@ static void init_inputdlg_2 (void)
 			  chkAF->setSelected(false);
 		}
 	}
-	if (input_selected_widget < 0 || workprefs.input_selected_setting == GAMEPORT_INPUT_SETTINGS || port > 0) {
+	// A button the game port maps can be mapped in Configuration #1-#4 too,
+	// and that mapping is kept over the port's (issue #65)
+	if (input_selected_widget < 0 || workprefs.input_selected_setting == GAMEPORT_INPUT_SETTINGS) {
     cboAmiga->setEnabled(false);
 	} else {
     cboAmiga->setEnabled(true);
@@ -348,7 +350,7 @@ static void values_from_inputdlg (int inputchange)
 
 		inputdevice_get_mapping (input_selected_device, input_selected_widget, &flags, NULL, 0, 0);
 		inputdevice_set_mapping (input_selected_device, input_selected_widget,
-			eventnames[input_selected_event],	flags, -1, 0);
+			eventnames[input_selected_event],	flags, 0, 0);
 		InitializeListView ();
 		inputdevice_updateconfig (NULL, &workprefs);
 	}

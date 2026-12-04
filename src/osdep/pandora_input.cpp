@@ -50,6 +50,9 @@ static const int sdlkeyboard_keys[MAX_BUTTONS] = {
   SDLK_CAPSLOCK, SDLK_QUOTE, SDLK_QUOTEDBL, SDLK_MINUS, SDLK_PLUS, SDLK_EQUALS, SDLK_BACKQUOTE,                 // 67
   SDLK_SEMICOLON, SDLK_COLON, SDLK_SLASH, SDLK_QUESTION, SDLK_BACKSLASH, SDLK_HASH, SDLK_DOLLAR, SDLK_TAB,      // 75
   SDLK_LALT, SDLK_HOME, SDLK_END, SDLK_PAGEDOWN, SDLK_PAGEUP, SDLK_RSHIFT, SDLK_RCTRL,                          // 82
+#ifdef ANDROIDSDL
+  SDLK_F13,                                                                                                    // 83
+#endif
   -1
 };
 
@@ -62,7 +65,14 @@ static const TCHAR *sdlkeyboard_labels[MAX_BUTTONS] = {
 	_T("ESCAPE"), _T("@"), _T("("), _T(")"), _T("!"), _T("_"), _T("F11"), _T("F12"),
 	_T("CAPSLOCK"), _T("'"), _T("\""), _T("-"), _T("+"), _T("="), _T("BACKQUOTE"),
   _T(";"), _T(":"), _T("/"), _T("?"), _T("\\"), _T("#"), _T("$"), _T("TAB"),
+#ifdef ANDROIDSDL
+  // The wrapper's L1 and the sixth on-screen button send RCTRL, R1 and the
+  // fifth F13 (RedefinedKeysGamepad, RedefinedKeysScreenKb)
+  _T("START"), _T("BUTTON A"), _T("BUTTON B"), _T("BUTTON X"), _T("BUTTON Y"), _T("RSHIFT"), _T("LSHOULDER"),
+  _T("RSHOULDER"),
+#else
   _T("START"), _T("BUTTON A"), _T("BUTTON B"), _T("BUTTON X"), _T("BUTTON Y"), _T("LSHOULDER"), _T("RSHOULDER"),
+#endif
   NULL
 };
 
@@ -741,17 +751,24 @@ struct inputdevice_functions inputdevicefunc_joystick = {
 };
 
 
-static void setid (struct uae_input_device *uid, int i, int slot, int sub, int port, int evt, bool gp)
+// gp: the game port's mapping laid over Configuration #1-#4. What the
+// configuration maps itself (port 0) is kept there, so that the first
+// buttons can be mapped too, not only those the port leaves free (issue #65).
+static bool setid (struct uae_input_device *uid, int i, int slot, int sub, int port, int evt, bool gp)
 {
+	if (gp && uid[i].eventid[slot][sub] > 0 && uid[i].port[slot][sub] == 0)
+		return false;
 	if (gp)
 		inputdevice_sparecopy (&uid[i], slot, 0);
   uid[i].eventid[slot][sub] = evt;
   uid[i].port[slot][sub] = port + 1;
+  return true;
 }
 
 static void setid (struct uae_input_device *uid, int i, int slot, int sub, int port, int evt, int af, bool gp)
 {
-	setid (uid, i, slot, sub, port, evt, gp);
+	if (!setid (uid, i, slot, sub, port, evt, gp))
+		return;
 	uid[i].flags[slot][sub] &= ~ID_FLAG_AUTOFIRE_MASK;
 	if (af >= JPORT_AF_NORMAL)
 		uid[i].flags[slot][sub] |= ID_FLAG_AUTOFIRE;
