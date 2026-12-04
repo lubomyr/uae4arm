@@ -1500,6 +1500,59 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 		tid->kbreventcnt[devnum]++;
 }
 
+// One "input.<config>.<type>.<device>.<event>" line from UAE-Configuration,
+// while the Amiga runs (issue #65). read_inputdevice_config() expects a
+// whole config: a device's lines start with its name, matched against the
+// devices there are, and the first event line of a device clears all of its
+// mapping. Here the device number is the device itself, as the menu shows it,
+// and only the one event changes.
+void read_inputdevice_config_uaelib (struct uae_prefs *pr, const TCHAR *option, TCHAR *value)
+{
+	const TCHAR *p = option + 6;
+	int idnum = _tstol (p) - 1;
+	int devtype = -1, joystick = 0;
+	if (_tcsncmp (option, _T("input."), 6) || idnum < 0 || idnum >= MAX_INPUT_SETTINGS) {
+		read_inputdevice_config (pr, option, value);
+		return;
+	}
+	while (*p >= '0' && *p <= '9')
+		p++;
+	if (*p == '.')
+		p++;
+	if (!_tcsncmp (p, _T("mouse."), 6)) {
+		devtype = IDTYPE_MOUSE;
+		joystick = 0;
+	} else if (!_tcsncmp (p, _T("joystick."), 9)) {
+		devtype = IDTYPE_JOYSTICK;
+		joystick = 1;
+	} else if (!_tcsncmp (p, _T("keyboard."), 9)) {
+		devtype = IDTYPE_KEYBOARD;
+		joystick = -1;
+	} else if (!_tcsncmp (p, _T("internal."), 9)) {
+		devtype = IDTYPE_INTERNALEVENT;
+		joystick = 2;
+	}
+	if (devtype < 0) {
+		read_inputdevice_config (pr, option, value);
+		return;
+	}
+	p = _tcschr (p, '.') + 1;
+	int devnum = _tstol (p);
+	if (devnum < 0 || devnum >= MAX_INPUT_DEVICES)
+		return;
+
+	reset_inputdevice_config_temp ();
+	temp_uid.idnum = idnum;
+	temp_uid.devtype = devtype;
+	temp_uid.lastdevtype = devtype;
+	temp_uid.joystick = joystick;
+	temp_uid.initialized = true;
+	temp_uid_index[devnum][devtype] = devnum;
+	read_inputdevice_config (pr, option, value);
+	reset_inputdevice_config_temp ();
+	inputdevice_config_change ();
+}
+
 static int mousehack_alive_cnt;
 static int lastmx, lastmy;
 static int tablet_data;

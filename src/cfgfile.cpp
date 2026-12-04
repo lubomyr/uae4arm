@@ -3978,7 +3978,12 @@ static int execcmdline(struct uae_prefs *prefs, int argv, TCHAR **argc, TCHAR *o
 	for (int i = 0; i < argv; i++) {
 		if (i + 2 <= argv) {
 			if (!confonly) {
-			  if (!inputdevice_uaelib (argc[i], argc[i + 1])) {
+			  if (!_tcsncmp (argc[i], _T("input."), 6) || !_tcsncmp (argc[i], _T("input_"), 6)) {
+					// a game port or input mapping, taken at once (issue #65)
+					read_inputdevice_config_uaelib (prefs, argc[i], argc[i + 1]);
+					inputdevice_config_change ();
+					changed = true;
+			  } else if (!inputdevice_uaelib (argc[i], argc[i + 1])) {
 				  if (!cfgfile_parse_option (prefs, argc[i], argc[i + 1], 0)) {
 						ret = 5;
 					  break;
