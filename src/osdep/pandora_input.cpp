@@ -66,10 +66,11 @@ static const TCHAR *sdlkeyboard_labels[MAX_BUTTONS] = {
 	_T("CAPSLOCK"), _T("'"), _T("\""), _T("-"), _T("+"), _T("="), _T("BACKQUOTE"),
   _T(";"), _T(":"), _T("/"), _T("?"), _T("\\"), _T("#"), _T("$"), _T("TAB"),
 #ifdef ANDROIDSDL
-  // The wrapper's L1 and the sixth on-screen button send RCTRL, R1 and the
-  // fifth F13 (RedefinedKeysGamepad, RedefinedKeysScreenKb)
-  _T("START"), _T("BUTTON A"), _T("BUTTON B"), _T("BUTTON X"), _T("BUTTON Y"), _T("RSHIFT"), _T("LSHOULDER"),
-  _T("RSHOULDER"),
+  // F13 in place of the Pandora's RSHIFT is the left shoulder: L1 and the
+  // fifth on-screen button; RCTRL the right one, R1 and the sixth
+  // (RedefinedKeysGamepad, RedefinedKeysScreenKb)
+  _T("START"), _T("BUTTON A"), _T("BUTTON B"), _T("BUTTON X"), _T("BUTTON Y"), _T("RSHIFT"), _T("RSHOULDER"),
+  _T("LSHOULDER"),
 #else
   _T("START"), _T("BUTTON A"), _T("BUTTON B"), _T("BUTTON X"), _T("BUTTON Y"), _T("LSHOULDER"), _T("RSHOULDER"),
 #endif
@@ -171,7 +172,7 @@ static void init_joy_widgets(struct pidata *pid, int numaxles, int numbuttons)
   		  code = SDLK_PAGEUP;
   		  break;
   		case 4:
-  		  _tcscpy (tmp, _T("R shoulder"));
+  		  _tcscpy (tmp, _T("L shoulder"));
 #ifdef ANDROIDSDL
   		  code = SDLK_F13;
 #else
@@ -179,7 +180,7 @@ static void init_joy_widgets(struct pidata *pid, int numaxles, int numbuttons)
 #endif
   		  break;
   		case 5:
-  		  _tcscpy (tmp, _T("L shoulder"));
+  		  _tcscpy (tmp, _T("R shoulder"));
   		  code = SDLK_RCTRL;
   		  break;
   		case 6:
