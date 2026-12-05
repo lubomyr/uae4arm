@@ -4913,7 +4913,7 @@ index e60943edf..9a7accf6d 100644
  extern void SDL_ANDROID_MainThreadPushMultitouchMotion(int id, int x, int y, int force); // SDL 1.3 only
  extern void SDL_ANDROID_MainThreadPushJoystickAxis(int joy, int axis, int value);
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
-index 46e78dc81..cb19d9e2f 100644
+index 43e7bb12d..c3e1266fb 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
 @@ -295,6 +295,13 @@ int ANDROID_VideoInit(_THIS, SDL_PixelFormat *vformat)
@@ -4930,21 +4930,28 @@ index 46e78dc81..cb19d9e2f 100644
  	// These modes come first, because they preserve aspect ratio and keep pixels square
  	i++; SDL_modelist[i]->w = SDL_ANDROID_sWindowWidth * 8 / 9; SDL_modelist[i]->h = SDL_ANDROID_sWindowHeight * 8 / 9; // 8 / 9 : 1920x1080 -> 1706x960
  	i++; SDL_modelist[i]->w = SDL_ANDROID_sWindowWidth * 7 / 8; SDL_modelist[i]->h = SDL_ANDROID_sWindowHeight * 7 / 8; // 7 / 8 : 1920x1080 -> 1680x945
-@@ -438,7 +445,12 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
+@@ -438,21 +445,19 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
  		SDL_ANDROID_sWindowHeight = SDL_ANDROID_sRealWindowHeight;
  
  		SDL_ANDROID_ForceClearScreenRectAmount = 0;
 -		if( SDL_ANDROID_ScreenKeep43Ratio )
 +		if( SDL_ANDROID_FitScreenAspect() )
-+		{
+ 		{
+-			if( (float)width / (float)height < (float)SDL_ANDROID_sWindowWidth / (float)SDL_ANDROID_sWindowHeight )
+-				SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
+-			else
+-				// Force 4:3 ratio, with black borders at the left/right,
+-				// this is needede for Uae4all2, which has 640x256 video mode,
+-				// and expects those 256 pixels to stretch 2x height like on a TV interlaced display.
+-				SDL_ANDROID_sWindowWidth = SDL_ANDROID_sWindowHeight * 4 / 3;
+-
 +			// The shape the app asked for, bars on whichever sides it leaves
 +			SDL_ANDROID_ForceClearScreenRectAmount = 4;
 +		}
 +		else if( SDL_ANDROID_ScreenKeep43Ratio )
- 		{
- 			if( (float)width / (float)height < (float)SDL_ANDROID_sWindowWidth / (float)SDL_ANDROID_sWindowHeight )
- 				SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
-@@ -452,7 +464,7 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
++		{
++			SDL_ANDROID_FitKeep43Ratio(width, height);
+ 			SDL_ANDROID_ForceClearScreenRectAmount = 2;
  		}
  
  		window.x = (SDL_ANDROID_sRealWindowWidth - SDL_ANDROID_sWindowWidth) / 2;
@@ -4953,7 +4960,7 @@ index 46e78dc81..cb19d9e2f 100644
  		window.w = width;
  		window.h = height;
  
-@@ -1264,10 +1276,29 @@ void SDL_ANDROID_VideoContextRecreated()
+@@ -1264,10 +1269,29 @@ void SDL_ANDROID_VideoContextRecreated()
  		}
  	}
  
@@ -4986,7 +4993,7 @@ index 46e78dc81..cb19d9e2f 100644
  
  	if( ! sdl_opengl )
  	{
-@@ -1277,7 +1308,7 @@ void SDL_ANDROID_VideoContextRecreated()
+@@ -1277,7 +1301,7 @@ void SDL_ANDROID_VideoContextRecreated()
  		// Re-apply our custom 4:3 screen aspect ratio
  #if SDL_VIDEO_OPENGL_ES_VERSION == 1
  		glViewport(0, 0, SDL_ANDROID_sRealWindowWidth, SDL_ANDROID_sRealWindowHeight);
@@ -4996,7 +5003,7 @@ index 46e78dc81..cb19d9e2f 100644
  		for( i = 0; i < HwSurfaceCount; i++ )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
-index 002d0d9e0..dab0019ad 100644
+index 30df36343..4c8c732df 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 @@ -32,6 +32,7 @@ If you compile this code with SDL 1.3 or newer, or use in some other way, the li
@@ -5007,7 +5014,7 @@ index 002d0d9e0..dab0019ad 100644
  
  #include "SDL_opengles.h"
  
-@@ -64,6 +65,38 @@ int SDL_ANDROID_sRealWindowHeight = 0;
+@@ -64,6 +65,58 @@ int SDL_ANDROID_sRealWindowHeight = 0;
  
  int SDL_ANDROID_ScreenKeep43Ratio = 0;
  
@@ -5043,10 +5050,30 @@ index 002d0d9e0..dab0019ad 100644
 +	return 1;
 +}
 +
++// The width of the picture with the 4:3 ratio on, for a video mode of width x height,
++// from sRealWindowWidth x sRealWindowHeight. SDL_SetVideoMode() and nativeResize() must
++// agree on it: the touch mapping uses sWindowWidth, and when the app comes back from the
++// background only nativeResize() runs - the picture keeps the place SDL_SetVideoMode()
++// gave it.
++void SDL_ANDROID_FitKeep43Ratio(int width, int height)
++{
++	SDL_ANDROID_sWindowWidth = SDL_ANDROID_sRealWindowWidth;
++	SDL_ANDROID_sWindowHeight = SDL_ANDROID_sRealWindowHeight;
++	if( width <= 0 || height <= 0 )
++		return;
++	if( (float)width / (float)height < (float)SDL_ANDROID_sWindowWidth / (float)SDL_ANDROID_sWindowHeight )
++		SDL_ANDROID_sWindowWidth = (width * SDL_ANDROID_sRealWindowHeight) / height;
++	else
++		// Force 4:3 ratio, with black borders at the left/right,
++		// this is needede for Uae4all2, which has 640x256 video mode,
++		// and expects those 256 pixels to stretch 2x height like on a TV interlaced display.
++		SDL_ANDROID_sWindowWidth = SDL_ANDROID_sWindowHeight * 4 / 3;
++}
++
  SDL_Rect SDL_ANDROID_ForceClearScreenRect[4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
  int SDL_ANDROID_ForceClearScreenRectAmount = 0;
  
-@@ -91,7 +124,20 @@ static jmethodID JavaRequestCloudLoad = NULL;
+@@ -121,7 +174,20 @@ static jmethodID JavaRequestCloudLoad = NULL;
  static jmethodID JavaRequestOpenExternalApp = NULL;
  static jmethodID JavaRequestRestartMyself = NULL;
  static jmethodID JavaRequestSetConfigOption = NULL;
@@ -5067,15 +5094,20 @@ index 002d0d9e0..dab0019ad 100644
  static jmethodID JavaSetCapturedMousePosition = NULL;
  static int glContextLost = 0;
  static int showScreenKeyboardDeferred = 0;
-@@ -203,6 +249,7 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
+@@ -231,8 +297,10 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
+ 	SDL_ANDROID_sWindowWidth = w;
+ 	SDL_ANDROID_sWindowHeight = h;
  	SDL_ANDROID_ScreenKeep43Ratio = keepRatio;
- 	if( SDL_ANDROID_ScreenKeep43Ratio )
- 		SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
-+	SDL_ANDROID_FitScreenAspect();
+-	if( SDL_ANDROID_ScreenKeep43Ratio )
+-		SDL_ANDROID_sWindowWidth = (SDL_ANDROID_sFakeWindowWidth * SDL_ANDROID_sRealWindowHeight) / SDL_ANDROID_sFakeWindowHeight;
++	if( SDL_ANDROID_FitScreenAspect() )
++		;
++	else if( SDL_ANDROID_ScreenKeep43Ratio )
++		SDL_ANDROID_FitKeep43Ratio(SDL_ANDROID_sFakeWindowWidth, SDL_ANDROID_sFakeWindowHeight);
  
  	__android_log_print(ANDROID_LOG_INFO, "libSDL", "Physical screen resolution is %dx%d 43Ratio %d", w, h, keepRatio);
  }
-@@ -398,7 +445,20 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
+@@ -428,7 +496,20 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
  	JavaRequestOpenExternalApp = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "openExternalApp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
  	JavaRequestRestartMyself = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "restartMyself", "(Ljava/lang/String;)V");
  	JavaRequestSetConfigOption = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setConfigOptionFromSDL", "(II)V");
@@ -5096,7 +5128,7 @@ index 002d0d9e0..dab0019ad 100644
  	JavaSetCapturedMousePosition = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setCapturedMousePosition", "(II)V");
  
  	ANDROID_InitOSKeymap();
-@@ -656,6 +716,235 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
+@@ -686,6 +767,235 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaRequestSetConfigOption, (jint)option, (jint)value );
  }
  
@@ -5332,7 +5364,7 @@ index 002d0d9e0..dab0019ad 100644
  void SDLCALL SDL_ANDROID_OpenExternalWebBrowser(const char *url)
  {
  	SDL_ANDROID_OpenExternalApp(NULL, NULL, url);
-@@ -667,6 +956,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
+@@ -697,6 +1007,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaSetSystemMousePointerVisible, (jint)visible );
  }
  
@@ -5348,15 +5380,16 @@ index 002d0d9e0..dab0019ad 100644
  {
  	JNIEnv *JavaEnv = GetJavaEnv();
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h
-index 9a230171d..1dc8a02dc 100644
+index 49663261c..865660e57 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.h
-@@ -43,6 +43,8 @@ extern int SDL_ANDROID_sRealWindowHeight;
+@@ -43,6 +43,9 @@ extern int SDL_ANDROID_sRealWindowHeight;
  extern int SDL_ANDROID_sFakeWindowWidth; // SDL 1.2 only
  extern int SDL_ANDROID_sFakeWindowHeight; // SDL 1.2 only
  extern int SDL_ANDROID_ScreenKeep43Ratio;
 +extern int SDL_ANDROID_ScreenAspectW, SDL_ANDROID_ScreenAspectH;
 +extern int SDL_ANDROID_FitScreenAspect(void);
++extern void SDL_ANDROID_FitKeep43Ratio(int width, int height);
  extern int SDL_ANDROID_TouchscreenCalibrationWidth;
  extern int SDL_ANDROID_TouchscreenCalibrationHeight;
  extern int SDL_ANDROID_TouchscreenCalibrationX;
