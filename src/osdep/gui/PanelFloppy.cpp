@@ -40,7 +40,7 @@ static gcn::Button *cmdSaveForDisk;
 static gcn::Button *cmdCreateDDDisk;
 static gcn::Button *cmdCreateHDDisk;
 
-static const char *diskfile_filter[] = { ".adf", ".adz", ".ipf", ".fdi", ".zip", ".dms", ".gz", ".xz", "\0" };
+static const char *diskfile_filter[] = { ".adf", ".adz", ".ipf", ".fdi", ".zip", ".lha", ".lzh", ".7z", ".lzx", ".dms", ".gz", ".xz", "\0" };
 /* 0 is turbo: each disk DMA transfer completes at once rather than at a
    multiple of the drive's speed. */
 static const char *drivespeedlist[] = { "100% (compatible)", "200%", "400%", "800%", "Turbo" };

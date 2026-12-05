@@ -114,7 +114,7 @@ static int numModelConfigs = 0;
 static bool bIgnoreListChange = true;
 
 
-static const char *diskfile_filter[] = { ".adf", ".adz", ".fdi", ".zip", ".dms", ".gz", ".xz", "\0" };
+static const char *diskfile_filter[] = { ".adf", ".adz", ".fdi", ".zip", ".lha", ".lzh", ".7z", ".lzx", ".dms", ".gz", ".xz", "\0" };
 static const char *cdfile_filter[] = { ".cue", ".ccd", ".iso", "\0" };
 
 

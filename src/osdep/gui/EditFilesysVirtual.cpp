@@ -32,6 +32,9 @@
 
 extern std::string volName;
 
+/* Archives the filesystem can mount as a read-only volume (see zfile_archive.cpp). */
+static const char *archive_filter[] = { ".zip", ".lha", ".lzh", ".7z", ".lzx", ".tar", "\0" };
+
 static bool dialogResult = false;
 static bool dialogFinished = false;
 
@@ -45,6 +48,7 @@ static gcn::TextField *txtVolume;
 static gcn::Label *lblPath;
 static gcn::TextField *txtPath;
 static gcn::Button* cmdPath;
+static gcn::Button* cmdArchive;
 static gcn::UaeCheckBox* chkReadWrite;
 static gcn::UaeCheckBox* chkAutoboot;
 static gcn::Label *lblBootPri;
@@ -70,6 +74,32 @@ class FilesysVirtualActionListener : public gcn::ActionListener
 	    }
         wndEditFilesysVirtual->requestModalFocus();
         cmdPath->requestFocus();
+
+      } else if(actionEvent.getSource() == cmdArchive) {
+        char tmp[MAX_PATH];
+        strncpy(tmp, txtPath->getText().c_str(), MAX_PATH - 1);
+        tmp[MAX_PATH - 1] = 0;
+        wndEditFilesysVirtual->releaseModalFocus();
+        if(SelectFile("Select archive", tmp, archive_filter)) {
+          txtPath->setText(tmp);
+          // Volume label: the archive's file name without its extension
+          std::string name(tmp);
+          size_t slash = name.find_last_of('/');
+          if (slash != std::string::npos)
+            name = name.substr(slash + 1);
+          size_t dot = name.find_last_of('.');
+          if (dot != std::string::npos && dot > 0)
+            name = name.substr(0, dot);
+          txtVolume->setText(name);
+          default_fsvdlg(&current_fsvdlg);
+          CreateDefaultDevicename(current_fsvdlg.ci.devname);
+          _tcscpy (current_fsvdlg.ci.volname, current_fsvdlg.ci.devname);
+          _tcscpy (current_fsvdlg.ci.rootdir, tmp);
+          // An archive is always mounted read-only
+          chkReadWrite->setSelected(false);
+        }
+        wndEditFilesysVirtual->requestModalFocus();
+        cmdArchive->requestFocus();
 
       } else if (actionEvent.getSource() == chkAutoboot) {
         char tmp[32];
@@ -151,6 +181,13 @@ static void InitEditFilesysVirtual(void)
   cmdPath->setId("virtPath");
   cmdPath->addActionListener(filesysVirtualActionListener);
 
+  cmdArchive = new gcn::Button("Archive...");
+  cmdArchive->setSize(BUTTON_WIDTH, BUTTON_HEIGHT);
+  cmdArchive->setPosition(DISTANCE_BORDER, DIALOG_HEIGHT - 2 * DISTANCE_BORDER - BUTTON_HEIGHT - 10);
+  cmdArchive->setBaseColor(gui_baseCol + 0x202020);
+  cmdArchive->setId("virtArchive");
+  cmdArchive->addActionListener(filesysVirtualActionListener);
+
 	chkReadWrite = new gcn::UaeCheckBox("Read/Write", true);
   chkReadWrite->setId("virtRW");
 
@@ -192,6 +229,7 @@ static void InitEditFilesysVirtual(void)
   wndEditFilesysVirtual->add(cmdPath, wndEditFilesysVirtual->getWidth() - DISTANCE_BORDER - SMALL_BUTTON_WIDTH, posY);
   posY += txtDevice->getHeight() + DISTANCE_NEXT_Y;
 
+  wndEditFilesysVirtual->add(cmdArchive);
   wndEditFilesysVirtual->add(cmdOK);
   wndEditFilesysVirtual->add(cmdCancel);
 
@@ -214,6 +252,7 @@ static void ExitEditFilesysVirtual(void)
   delete lblPath;
   delete txtPath;
   delete cmdPath;
+  delete cmdArchive;
   delete chkReadWrite;
   delete chkAutoboot;
   delete lblBootPri;

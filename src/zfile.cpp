@@ -1892,7 +1892,9 @@ struct zfile *zfile_dup (struct zfile *zf)
   if (nzf->zipname)
       nzf->zipname = my_strdup (zf->zipname);
   nzf->zfdmask = zf->zfdmask;
-  nzf->mode = my_strdup (zf->mode);
+  /* my_strdup is plain strdup here: a memory zfile (unpacked LZX entry) has no mode */
+  if (zf->mode)
+    nzf->mode = my_strdup (zf->mode);
 	nzf->size = zf->size;
   return nzf;
 }
