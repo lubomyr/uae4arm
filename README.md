@@ -28,6 +28,10 @@ Kickstart ROMs are not included; without them the built-in AROS ROM is used.
 - On-screen joystick and buttons, gamepads, physical keyboards, mouse from the touch screen
 - Second screen over HDMI / USB-C (Misc → Use External Display)
 - `mhiuae.library`: MP3 decoding on the host for AmigaAMP, HippoPlayer and other MHI players
+- `uae.audio`: AHI driver for 16-bit stereo sound through the host (playback only), in `amigaApps/Devs/`.
+  The AHI package does not include it: install AHI (`ahiusr.lha` from Aminet) first, copy
+  `AHI/uae.audio` to `DEVS:AHI/` and `AudioModes/UAE` to `DEVS:AudioModes/`, reboot and
+  choose the UAE mode in Prefs/AHI
 - QuarkTex NG 1.2 through `uaenative.library`: Warp3D, MiniGL, ogles2 and ogles3 drawn with the device's GPU
 - Host tools in `amigaApps/` for the Amiga side, in `HostApps/` and `AndroidFloatingApps/`:
   - **HostPlay / HostVideoPlay** — plays a video file in a native Amiga window, decoded by MediaCodec
@@ -58,6 +62,7 @@ Based on the work of many people on UAE and its ports:
 - Notaz, Pickle, john4p, tuki_cat — GP2X, Wiz and Pandora ports
 - all people from the ARAnyM project for the ARM JIT
 - Sdursun — QuarkTex NG
+- Martin Blohm, Bernd Roesch — `uae.audio` AHI driver (public domain)
 - Frode Solheim — capsimg
 
 ## License
