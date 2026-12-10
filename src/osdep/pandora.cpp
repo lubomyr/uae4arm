@@ -24,6 +24,30 @@ extern void onscreen_default_positions(struct uae_prefs *p);
 static int delayed_mousebutton = 0;
 static int doStylusRightClick = 0;
 
+// The wrapper puts its cursor in the middle of each new screen, but SDL keeps
+// the position it had before (in the menu, or on the previous screen), and the
+// emulation moves the Amiga pointer by the difference between SDL's positions:
+// the first touch or movement after the system started made the pointer leap
+// from its corner by that distance - the screen is opened more than once at the
+// start, in other sizes. Move SDL's cursor to the wrapper's and drop the motion
+// events that have queued up, stale ones and the one this move makes.
+#ifdef ANDROIDSDL
+extern "C" int SDL_ANDROID_currentMouseX, SDL_ANDROID_currentMouseY;
+#endif
+
+void sync_mouse_position(void)
+{
+#ifdef ANDROIDSDL
+  if (SDL_GetVideoSurface() == NULL)
+    return;
+  SDL_WarpMouse(SDL_ANDROID_currentMouseX, SDL_ANDROID_currentMouseY);
+  SDL_PumpEvents();
+  SDL_Event ev;
+  while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_MOUSEMOTIONMASK) > 0)
+    ;
+#endif
+}
+
 int defaultCpuSpeed = 600;
 static bool cpuSpeedChanged = false;
 static int lastCpuSpeed = 600;

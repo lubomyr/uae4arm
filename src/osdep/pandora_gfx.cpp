@@ -669,6 +669,8 @@ void rtg_native_size_max(int *w, int *h)
 }
 #endif
 
+extern void sync_mouse_position(void);
+
 static void open_screen(struct uae_prefs *p)
 {
   char layersize[20];
@@ -731,6 +733,8 @@ static void open_screen(struct uae_prefs *p)
   {
     InitAmigaVidMode(p);
     init_row_map();
+    // A new screen moves the wrapper's cursor to its middle
+    sync_mouse_position();
   }
   
   current_vsync_frame = 0;
