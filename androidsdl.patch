@@ -4729,7 +4729,7 @@ index ad8a66a66..696412561 100644
  		if( !SDL_ANDROID_moveMouseWithKbActive )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
-index 49cb6e867..158fb1d04 100644
+index 49cb6e867..27c885018 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidinput.c
 @@ -140,6 +140,15 @@ int SDL_ANDROID_TouchscreenCalibrationHeight = 0;
@@ -4808,32 +4808,60 @@ index 49cb6e867..158fb1d04 100644
  	rightClickTimeout = getClickTimeout(RightClickTimeout);
  	relativeMovement = RelativeMovement;
  	relativeMovementSpeed = RelativeMovementSpeed;
-@@ -1235,21 +1250,56 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -1225,6 +1240,19 @@ JAVA_EXPORT_NAME(Settings_nativeSetMouseUsed) (JNIEnv* env, jobject thiz,
+ 	}
+ }
+ 
++typedef struct
++{
++		int leftClickMethod;
++		int ShowScreenUnderFinger;
++		int leftClickTimeout;
++		int relativeMovement;
++		int ShowMouseCursor;
++} MouseSettings_t;
++
++// The settings a real mouse replaced, put back when the finger comes back
++static MouseSettings_t hwMouseSavedSettings;
++static int hwMouseModeOn = 0;
++
+ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+ 	int _relativeMovement, int _relativeMovementSpeed, int _relativeMovementAcceleration,
+ 	int _leftClickMode, SDLKey _leftClickKey, int _leftClickTimeout,
+@@ -1235,29 +1263,64 @@ void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int _fingerHover, int _fingerHoverJitterFilter, int _generateSubframeTouchEvents
  )
  {
 -	relativeMovement = _relativeMovement;
 -	if (relativeMovement)
++	// While a real mouse is driving the pointer these are its own (absolute, no
++	// click delay) and the finger's are kept aside: change the ones kept aside,
++	// or a relative mode set now stops every movement of the mouse (hover is
++	// ignored in relative mode) until a touch switches back and forth.
++	int *setRelativeMovement = hwMouseModeOn ? &hwMouseSavedSettings.relativeMovement : &relativeMovement;
++	int *setLeftClickMethod = hwMouseModeOn ? &hwMouseSavedSettings.leftClickMethod : &leftClickMethod;
++	int *setLeftClickTimeout = hwMouseModeOn ? &hwMouseSavedSettings.leftClickTimeout : &leftClickTimeout;
++
 +	if (_relativeMovement != -1)
  	{
 -		leftClickMethod = LEFT_CLICK_WITH_TAP_OR_TIMEOUT;
-+		relativeMovement = _relativeMovement;
-+		if (relativeMovement)
++		*setRelativeMovement = _relativeMovement;
++		if (_relativeMovement)
 +		{
-+			leftClickMethod = LEFT_CLICK_WITH_TAP_OR_TIMEOUT;
++			*setLeftClickMethod = LEFT_CLICK_WITH_TAP_OR_TIMEOUT;
 +		}
 +		else
 +		{
-+			leftClickMethod = LEFT_CLICK_NORMAL;
++			*setLeftClickMethod = LEFT_CLICK_NORMAL;
 +		}
  	}
 -	else
 +	// The time a finger held still takes to press the left button, of the settings menu: 0-4, or -2 for
 +	// the one the settings menu has
 +	if (_leftClickTimeout == -2)
-+		leftClickTimeout = settingsLeftClickTimeout;
++		*setLeftClickTimeout = settingsLeftClickTimeout;
 +	else if (_leftClickTimeout >= 0)
-+		leftClickTimeout = getClickTimeout(_leftClickTimeout);
++		*setLeftClickTimeout = getClickTimeout(_leftClickTimeout);
 +	if (_moveMouseWithJoystick != -1)
  	{
 -		leftClickMethod = LEFT_CLICK_NORMAL;
@@ -4863,14 +4891,66 @@ index 49cb6e867..158fb1d04 100644
      return relativeMovement;
  }
  
+-typedef struct
+-{
+-		int leftClickMethod;
+-		int ShowScreenUnderFinger;
+-		int leftClickTimeout;
+-		int relativeMovement;
+-		int ShowMouseCursor;
+-} MouseSettings_t;
 +int SDLCALL SDL_ANDROID_GetHardwareMouseDetected() {
 +    return hardwareMouseDetected;
 +}
 +
- typedef struct
+ 
+ static void saveMouseSettings(MouseSettings_t *cfg)
  {
- 		int leftClickMethod;
-@@ -1919,6 +1969,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
+@@ -1279,7 +1342,6 @@ static void restoreMouseSettings(MouseSettings_t *cfg)
+ 
+ static void processHardwareMouseDetected (int detected, int ScreenSizeCallback)
+ {
+-	static MouseSettings_t cfg;
+ 	static int initialized = 0;
+ 
+ 	if( !SDL_ANDROID_isMouseUsed )
+@@ -1288,7 +1350,7 @@ static void processHardwareMouseDetected (int detected, int ScreenSizeCallback)
+ 	if( !initialized )
+ 	{
+ 		initialized = 1;
+-		saveMouseSettings(&cfg);
++		saveMouseSettings(&hwMouseSavedSettings);
+ 	}
+ 
+ 	if( hardwareMouseDetected != detected || ScreenSizeCallback )
+@@ -1302,16 +1364,23 @@ static void processHardwareMouseDetected (int detected, int ScreenSizeCallback)
+ 
+ 		if( detected )
+ 		{
+-			saveMouseSettings(&cfg);
++			// Mouse to stylus and back, or the screen size changing: what is live
++			// now is the mouse's own, the finger's are already kept
++			if( !hwMouseModeOn )
++				saveMouseSettings(&hwMouseSavedSettings);
+ 
+ 			leftClickMethod = LEFT_CLICK_NORMAL;
+ 			SDL_ANDROID_ShowScreenUnderFinger = ZOOM_NONE;
+ 			leftClickTimeout = 0;
+ 			relativeMovement = 0;
+ 			SDL_ANDROID_ShowMouseCursor = 0;
++			hwMouseModeOn = 1;
++		}
++		else if( hwMouseModeOn )
++		{
++			restoreMouseSettings(&hwMouseSavedSettings);
++			hwMouseModeOn = 0;
+ 		}
+-		else
+-			restoreMouseSettings(&cfg);
+ 	}
+ 	SDL_ANDROID_SetHoverDeadzone();
+ }
+@@ -1919,6 +1988,26 @@ void SDL_ANDROID_SetIndividualGamepadKeymap(int GamepadId,
  	}
  }
  
