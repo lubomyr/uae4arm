@@ -440,10 +440,10 @@ index 000000000..824745bc2
 +}
 diff --git a/project/java/ExternalMonitor.java b/project/java/ExternalMonitor.java
 new file mode 100644
-index 000000000..3a4c40da8
+index 000000000..7532c764a
 --- /dev/null
 +++ b/project/java/ExternalMonitor.java
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,245 @@
 +/*
 +Simple DirectMedia Layer
 +Java source code, the picture on an external monitor for the Android port
@@ -553,6 +553,9 @@ index 000000000..3a4c40da8
 +	{
 +		report();
 +		apply();
++		// A display that comes or goes takes the mouse with it: capture it again
++		if (activity != null && activity.mGLView != null && activity.mGLView.hasWindowFocus())
++			activity.mGLView.captureMouse(activity.mGLView.mouseCaptureWanted);
 +	}
 +
 +	static void setWanted(final boolean on)
@@ -3722,7 +3725,7 @@ index c99131b2a..15e2c906a 100644
  	public static native void  nativeSetEnv(final String name, final String value);
  	public static native int   nativeChmod(final String name, int mode);
 diff --git a/project/java/Video.java b/project/java/Video.java
-index f0a437bb6..63d79d010 100644
+index f0a437bb6..ad9f99691 100644
 --- a/project/java/Video.java
 +++ b/project/java/Video.java
 @@ -81,6 +81,10 @@ abstract class DifferentTouchInput
@@ -4068,7 +4071,25 @@ index f0a437bb6..63d79d010 100644
  		DifferentTouchInput.capturedMouseX = this.getWidth() / 2;
  		DifferentTouchInput.capturedMouseY = this.getHeight() / 2;
  	}
-@@ -1210,12 +1374,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1200,23 +1364,38 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+ 			mRenderer.nativeGlContextRecreated();
+ 		if( mRenderer.accelerometer != null && mRenderer.accelerometer.openedBySDL ) // For some reason it crashes here often - are we getting this event before initialization?
+ 			mRenderer.accelerometer.start();
+-		captureMouse(true);
++		// What the app last asked for, not always the capture: the menu lets the
++		// pointer go for Android to draw it, and capturing it after a system dialog
++		// over the app (such as the one asking to mirror the screen to a monitor)
++		// leaves the menu with a mouse that works but cannot be seen
++		captureMouse(mouseCaptureWanted);
+ 	};
+ 
++	public boolean mouseCaptureWanted = true;
++
+ 	public void captureMouse(boolean capture)
+ 	{
++		mouseCaptureWanted = capture;
+ 		if( capture )
+ 		{
  			setFocusableInTouchMode(true);
  			setFocusable(true);
  			requestFocus();
@@ -4082,8 +4103,14 @@ index f0a437bb6..63d79d010 100644
 +						if( MainActivity.instance != null && MainActivity.instance.floatingWindowShown() )
 +							return;
  						Log.v("SDL", "captureMouse::requestPointerCapture() delayed");
++						// Android may still count the window as capturing - after a system
++						// dialog over the app, such as the one asking to mirror the screen
++						// to a monitor - and then ignores the request, while the mouse no
++						// longer reaches the app. Let it go first, for a capture anew.
++						releasePointerCapture();
  						requestPointerCapture();
  					}
+ 				}, 50 );
 diff --git a/project/java/VideoWindow.java b/project/java/VideoWindow.java
 new file mode 100644
 index 000000000..9af909e42
