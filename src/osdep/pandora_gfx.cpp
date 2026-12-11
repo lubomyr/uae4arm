@@ -686,6 +686,12 @@ void rtg_native_size_max(int *w, int *h)
 
 extern void sync_mouse_position(void);
 
+#ifdef ANDROIDSDL
+// The size of the device's screen the Amiga's screen was opened for: once the
+// screen turns, the mode is set again for the picture to fit the new shape
+static int opened_screen_w = 0, opened_screen_h = 0;
+#endif
+
 static void open_screen(struct uae_prefs *p)
 {
   char layersize[20];
@@ -744,6 +750,10 @@ static void open_screen(struct uae_prefs *p)
     	prSDLScreen = SDL_SetVideoMode(picasso_vidinfo.width, picasso_vidinfo.height, 16, SDL_HWSURFACE|SDL_FULLSCREEN|SDL_DOUBLEBUF);
 #endif
   }
+#ifdef ANDROIDSDL
+  opened_screen_w = SDL_ANDROID_sRealWindowWidth;
+  opened_screen_h = SDL_ANDROID_sRealWindowHeight;
+#endif
   if(prSDLScreen != NULL)
   {
     InitAmigaVidMode(p);
@@ -902,6 +912,12 @@ int check_prefs_changed_gfx (void)
 
 #ifdef ANDROIDSDL
   check_prefs_changed_onscreen();
+  // The screen turned while the Amiga runs
+  if (!changed && prSDLScreen != NULL && opened_screen_w > 0 &&
+      (SDL_ANDROID_sRealWindowWidth != opened_screen_w || SDL_ANDROID_sRealWindowHeight != opened_screen_h)) {
+    update_display(&currprefs);
+    changed = 1;
+  }
 #endif
 
   if(changed) {
