@@ -312,6 +312,8 @@ void onscreen_external_monitor_now(int on)
   }
 }
 
+void onscreen_screen_size(int *w, int *h);
+
 static void update_onscreen_appearance()
 {
   static int last_theme = -1;
@@ -323,7 +325,16 @@ static void update_onscreen_appearance()
     last_theme = changed_prefs.onScreen_theme;
     SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_SCREENKB_THEME, last_theme);
   }
-  if (changed_prefs.onScreen_controlsize != last_controlsize) {
+  // The wrapper lays its buttons out for the size of the screen, and only
+  // stretches them when the screen turns: the size is pushed again then, for
+  // the layout to be made anew (custom positions are set again afterwards)
+  static int layout_w = 0, layout_h = 0;
+  int sw, sh;
+  onscreen_screen_size(&sw, &sh);
+  bool turned = layout_w > 0 && (sw != layout_w || sh != layout_h);
+  layout_w = sw;
+  layout_h = sh;
+  if (changed_prefs.onScreen_controlsize != last_controlsize || turned) {
     last_controlsize = changed_prefs.onScreen_controlsize;
     SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_SCREENKB_SIZE, last_controlsize);
   }
