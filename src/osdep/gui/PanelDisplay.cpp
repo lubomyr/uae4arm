@@ -137,9 +137,10 @@ static int shown_w = -1, shown_h = -1;
 
 // Each round of the menu: a monitor comes and goes with no event of the menu's
 // own, and once the picture moved the menu's mode has to be set for that screen.
+extern int gui_mode_screen_w, gui_mode_screen_h;
+
 void PollPanelDisplay(void)
 {
-  static int screen_w = 0, screen_h = 0;
   int w, h;
 
   onscreen_orientation(gui_orientation);
@@ -158,14 +159,12 @@ void PollPanelDisplay(void)
       chkExternalMonitor->setEnabled(w > 0);
     }
   }
+  // Against the size the menu's mode was set for, not the one seen last: the
+  // menu may set it while the picture is still on its way from a monitor, and
+  // the size seen in the menu before then would be taken as no change
   onscreen_screen_size(&w, &h);
-  if (w != screen_w || h != screen_h) {
-    bool first = screen_w == 0;
-    screen_w = w;
-    screen_h = h;
-    if (!first)
-      gui_set_screen_ratio(workprefs.keepAspectRatio);
-  }
+  if (gui_mode_screen_w > 0 && (w != gui_mode_screen_w || h != gui_mode_screen_h))
+    gui_set_screen_ratio(workprefs.keepAspectRatio);
 }
 #endif
 

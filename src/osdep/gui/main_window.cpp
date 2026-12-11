@@ -160,12 +160,20 @@ static int gui_menu_keeps_aspect(int keep)
   return keep;
 }
 
+// The size of the device's screen the menu's mode was set for. The wrapper
+// places the picture and its bars only in SDL_SetVideoMode(), so once the
+// screen is another (the picture back from a monitor, a turn) the mode is set
+// again - see PollPanelDisplay().
+int gui_mode_screen_w = 0, gui_mode_screen_h = 0;
+extern void onscreen_screen_size(int *w, int *h);
+
 // The wrapper takes the screen ratio in SDL_SetVideoMode(), so the menu's mode
 // is set again for a change of the 4:3 option to show at once.
 void gui_set_screen_ratio(int keep)
 {
   onscreen_menu_screen_ratio(gui_menu_keeps_aspect(keep));
   gui_screen = SDL_SetVideoMode(GUI_WIDTH, GUI_HEIGHT, 16, SDL_SWSURFACE | GUI_FULLSCREEN);
+  onscreen_screen_size(&gui_mode_screen_w, &gui_mode_screen_h);
   gui_graphics->setTarget(gui_screen);
 }
 #endif
@@ -399,6 +407,9 @@ namespace sdl
 		onscreen_menu_mouse_with_dpad_off();
 #endif
 		gui_screen = SDL_SetVideoMode(GUI_WIDTH, GUI_HEIGHT, 16, SDL_SWSURFACE | GUI_FULLSCREEN);
+#ifdef ANDROIDSDL
+		onscreen_screen_size(&gui_mode_screen_w, &gui_mode_screen_h);
+#endif
     SDL_EnableUNICODE(1);
     SDL_EnableKeyRepeat(SDL_DEFAULT_REPEAT_DELAY, SDL_DEFAULT_REPEAT_INTERVAL);
 #ifdef ANDROIDSDL
