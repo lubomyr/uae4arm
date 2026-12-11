@@ -3833,6 +3833,9 @@ static int cmdlineparser (const TCHAR *s, TCHAR *outp[], int max)
 	TCHAR tmp1[MAX_DPATH];
 	const TCHAR *prev;
 	int doout;
+	// an empty value is kept, not dropped, after "option=" or as "":
+	// "floppy0=" ejects the disk instead of looking floppy0 up (issue #65)
+	int keepempty = 0;
 
 	doout = 0;
 	prev = s;
@@ -3851,6 +3854,7 @@ static int cmdlineparser (const TCHAR *s, TCHAR *outp[], int max)
 			if (quote) {
 				quote = 0;
 				doout = 1;
+				keepempty = 1;
 			} else {
 				quote = 1;
 				j = -1;
@@ -3860,8 +3864,10 @@ static int cmdlineparser (const TCHAR *s, TCHAR *outp[], int max)
 			doout = 1;
 		// "option=value" as in a config file, besides "option value": the
 		// first '=' of an option's name ends it (issue #65)
-		if (!quote && c == '=' && (cnt & 1) == 0)
+		if (!quote && c == '=' && (cnt & 1) == 0 && j > 0) {
 			doout = 1;
+			keepempty = 2;
+		}
 		if (!doout) {
 			if (j >= 0) {
 				tmp1[j] = c;
@@ -3870,17 +3876,19 @@ static int cmdlineparser (const TCHAR *s, TCHAR *outp[], int max)
 			j++;
 		}
 		if (doout) {
-			if (_tcslen (tmp1) > 0) {
+			if (_tcslen (tmp1) > 0 || keepempty == 1) {
 				outp[cnt++] = my_strdup (tmp1);
 				outp[cnt] = 0;
 			}
+			// '=' ended the name: what follows is its value, even if empty
+			keepempty = keepempty == 2 ? 1 : 0;
 			tmp1[0] = 0;
 			doout = 0;
 			j = 0;
 		}
 		slash = 0;
 	}
-	if (j > 0 && cnt < max) {
+	if ((j > 0 || keepempty == 1) && cnt < max) {
 		outp[cnt++] = my_strdup (tmp1);
 		outp[cnt] = 0;
 	}
