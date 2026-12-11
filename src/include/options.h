@@ -451,8 +451,6 @@ int onScreen_transparency;
 int keepAspectRatio;
 /* the picture on an external monitor, while there is one */
 int externalMonitor;
-/* screen orientation: 0 = landscape, 1 = portrait, 2 = follows the device */
-int orientation;
 /* 0 = the on-screen d-pad drives the joystick, 1 = it stays cursor keys */
 int onScreen_dpad_mode;
 int pos_x_textinput;

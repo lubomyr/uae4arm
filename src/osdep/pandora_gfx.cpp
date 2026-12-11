@@ -270,6 +270,7 @@ void set_mousehack_mode(int on)
 // Turns the screen: 0 = landscape, 1 = portrait, 2 = as the device is held.
 // The wrapper sends a resize once the screen has turned, which sets the
 // menu's mode again (PollPanelDisplay) and moves the on-screen controls.
+extern int gui_orientation;
 void onscreen_orientation(int orientation)
 {
   static int last = -1;
@@ -343,7 +344,7 @@ static void update_onscreen_appearance()
   }
 
   onscreen_external_monitor(changed_prefs.externalMonitor);
-  onscreen_orientation(changed_prefs.orientation);
+  onscreen_orientation(gui_orientation);
 
   // The time a finger held still takes to click, of the wrapper's settings
   // menu (0-4) or that menu's own (-2)

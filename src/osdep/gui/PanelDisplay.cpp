@@ -123,7 +123,7 @@ static void RefreshPanelDisplay(void)
 #ifdef ANDROIDSDL
   cboScreenRatio->setSelected(std::min(std::max(workprefs.keepAspectRatio, 0), 2));
   chkExternalMonitor->setSelected(workprefs.externalMonitor != 0);
-  cboOrientation->setSelected(std::min(std::max(workprefs.orientation, 0), 2));
+  cboOrientation->setSelected(std::min(std::max(gui_orientation, 0), 2));
 #endif
 }
 
@@ -137,8 +137,7 @@ void PollPanelDisplay(void)
   static int screen_w = 0, screen_h = 0;
   int w, h;
 
-  // the menu turns at once, also for a configuration just loaded
-  onscreen_orientation(workprefs.orientation);
+  onscreen_orientation(gui_orientation);
   if (chkExternalMonitor != NULL) {
     SDL_ANDROID_ExternalMonitorSize(&w, &h);
     if (w != shown_w || h != shown_h) {
@@ -210,7 +209,11 @@ class AmigaScreenActionListener : public gcn::ActionListener
         workprefs.externalMonitor = chkExternalMonitor->isSelected() ? 1 : 0;
 
       } else if (actionEvent.getSource() == cboOrientation) {
-        workprefs.orientation = cboOrientation->getSelected();
+        // Of the app, like the menu's aspect; turns at once
+        if (gui_orientation != cboOrientation->getSelected()) {
+          gui_orientation = cboOrientation->getSelected();
+          saveAdfDir();
+        }
 
       }
 #endif
@@ -447,7 +450,7 @@ bool HelpPanelDisplay(std::vector<std::string> &helptext)
   helptext.push_back("and 200, 256, 400 or 512 high, which are shown like the Amiga's own.");
   helptext.push_back(" ");
   helptext.push_back("\"Orientation\" turns the screen: \"Landscape\" or \"Portrait\" keep it that way, \"Auto\" follows the way");
-  helptext.push_back("the device is held.");
+  helptext.push_back("the device is held. It is kept for the app, not in the configuration.");
 #endif
   return true;
 }
