@@ -58,6 +58,8 @@ static gcn::UaeDropDown* cboOrientation;
 static const TCHAR* orientationLabels[] = { _T("Landscape"), _T("Portrait"), _T("Auto") };
 static gcn::GenericListModel orientationList(orientationLabels, 3);
 extern void onscreen_orientation(int orientation);
+static gcn::UaeCheckBox* chkPortraitRtg;
+extern void picasso_RebuildResolutions(void);
 static gcn::UaeCheckBox* chkExternalMonitor;
 static gcn::Label* lblExternalMonitor;
 extern void onscreen_screen_size(int *w, int *h);
@@ -124,6 +126,9 @@ static void RefreshPanelDisplay(void)
   cboScreenRatio->setSelected(std::min(std::max(workprefs.keepAspectRatio, 0), 2));
   chkExternalMonitor->setSelected(workprefs.externalMonitor != 0);
   cboOrientation->setSelected(std::min(std::max(gui_orientation, 0), 2));
+  chkPortraitRtg->setSelected(rtg_portrait_modes != 0);
+  // the Amiga takes the list of modes at boot, so not while it runs
+  chkPortraitRtg->setEnabled(!emulating);
 #endif
 }
 
@@ -214,6 +219,12 @@ class AmigaScreenActionListener : public gcn::ActionListener
           gui_orientation = cboOrientation->getSelected();
           saveAdfDir();
         }
+
+      } else if (actionEvent.getSource() == chkPortraitRtg) {
+        // Of the app too; the list of modes is made again for the start
+        rtg_portrait_modes = chkPortraitRtg->isSelected() ? 1 : 0;
+        saveAdfDir();
+        picasso_RebuildResolutions();
 
       }
 #endif
@@ -322,6 +333,10 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
   cboOrientation->setBaseColor(gui_baseCol);
   cboOrientation->setId("Orientation");
   cboOrientation->addActionListener(amigaScreenActionListener);
+
+  chkPortraitRtg = new gcn::UaeCheckBox("Portrait RTG modes");
+  chkPortraitRtg->setId("PortraitRtg");
+  chkPortraitRtg->addActionListener(amigaScreenActionListener);
 #endif
 
 	grpAmigaScreen = new gcn::Window("Amiga Screen");
@@ -371,6 +386,8 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
     posY += cboScreenRatio->getHeight() + DISTANCE_NEXT_Y;
     category.panel->add(chkExternalMonitor, DISTANCE_BORDER, posY);
     category.panel->add(lblExternalMonitor, DISTANCE_BORDER + 230, posY);
+    posY += chkExternalMonitor->getHeight() + DISTANCE_NEXT_Y;
+    category.panel->add(chkPortraitRtg, DISTANCE_BORDER, posY);
     category.panel->add(lblScreenRatio, DISTANCE_BORDER, ratioY + 2);
     category.panel->add(cboScreenRatio, DISTANCE_BORDER + lblScreenRatio->getWidth() + 8, ratioY);
     category.panel->add(lblOrientation, DISTANCE_BORDER + 230, ratioY + 2);
@@ -407,6 +424,7 @@ void ExitPanelDisplay(const struct _ConfigCategory& category)
   delete lblExternalMonitor;
   delete lblOrientation;
   delete cboOrientation;
+  delete chkPortraitRtg;
   chkExternalMonitor = NULL;
   lblExternalMonitor = NULL;
 #endif
@@ -451,6 +469,8 @@ bool HelpPanelDisplay(std::vector<std::string> &helptext)
   helptext.push_back(" ");
   helptext.push_back("\"Orientation\" turns the screen: \"Landscape\" or \"Portrait\" keep it that way, \"Auto\" follows the way");
   helptext.push_back("the device is held. It is kept for the app, not in the configuration.");
+  helptext.push_back("\"Portrait RTG modes\" adds RTG modes in the shape of the device stood up, for the portrait orientation;");
+  helptext.push_back("the Amiga takes the list of modes when it boots, so it can be changed only before the emulation starts.");
 #endif
   return true;
 }

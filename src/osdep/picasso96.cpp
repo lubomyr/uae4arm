@@ -1353,6 +1353,12 @@ static int resolution_compare (const void *a, const void *b)
 {
 	struct PicassoResolution *ma = (struct PicassoResolution *)a;
 	struct PicassoResolution *mb = (struct PicassoResolution *)b;
+	/* Portrait modes after all the others: modes not in mi[] get their IDs
+	   by their place in the list, and one put among them would shift the
+	   IDs ScreenMode prefs keep */
+	int pa = ma->res.height > ma->res.width, pb = mb->res.height > mb->res.width;
+	if (pa != pb)
+		return pa - pb;
 	if (ma->res.width < mb->res.width)
 		return -1;
 	if (ma->res.width > mb->res.width)

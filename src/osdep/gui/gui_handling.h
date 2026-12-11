@@ -56,6 +56,7 @@ extern int quickstart_start;
 extern int gui_theme;
 extern int gui_aspect;
 extern int gui_orientation;
+extern int rtg_portrait_modes;
 extern int keyboard_amiga_only;
 void gui_rebuild_for_theme(void);
 extern int quickstart_model;

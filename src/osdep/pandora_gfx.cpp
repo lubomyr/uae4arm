@@ -1394,6 +1394,10 @@ static int resolution_compare (const void *a, const void *b)
 {
   struct PicassoResolution *ma = (struct PicassoResolution *)a;
   struct PicassoResolution *mb = (struct PicassoResolution *)b;
+  // Portrait modes last, as in picasso96.cpp, for the IDs of the others
+  int pa = ma->res.height > ma->res.width, pb = mb->res.height > mb->res.width;
+  if (pa != pb)
+    return pa - pb;
   if (ma->res.width < mb->res.width)
   	return -1;
   if (ma->res.width > mb->res.width)
@@ -1440,6 +1444,8 @@ static void modesList (void)
   }
 }
 
+extern int rtg_portrait_modes;
+
 void picasso_InitResolutions (void)
 {
   struct MultiDisplay *md1;
@@ -1449,8 +1455,10 @@ void picasso_InitResolutions (void)
   /* the fixed ones, and those in the shape of the device and of a monitor:
      five each, the last the screen's own size */
 #define SHAPED_MODES 10
-  int mode_width[MAX_SCREEN_MODES + SHAPED_MODES];
-  int mode_height[MAX_SCREEN_MODES + SHAPED_MODES];
+#define PORTRAIT_MODES 4
+  int mode_width[MAX_SCREEN_MODES + SHAPED_MODES + PORTRAIT_MODES];
+  int mode_height[MAX_SCREEN_MODES + SHAPED_MODES + PORTRAIT_MODES];
+  int num_portrait = 0;
   int num_modes = 0;
   int bits[] = { 8, 16, 32 };
   
@@ -1540,6 +1548,31 @@ void picasso_InitResolutions (void)
       }
     }
     }
+
+    /* The device's shape stood up, for the portrait orientation: the same
+       widths as the landscape heights, from 640 up (narrower generated
+       shapes scrolled), and the screen's own size. Only for the device -
+       a monitor does not turn. Off by default: then the list is as before. */
+    if (rtg_portrait_modes && screen_w > 0 && screen_h > 0) {
+      static const int widths[] = { 640, 800, 1024 };
+      for (int k = 0; k < PORTRAIT_MODES; k++) {
+        int w = k < 3 ? widths[k] : ((screen_h + 8) & ~15);
+        int h = k < 3 ? w * screen_w / screen_h : screen_w;
+        int j, already = 0;
+        if (w > screen_h + 15 || h > screen_w * 2)
+          continue;
+        for (j = 0; j < num_modes; j++) {
+          if (mode_width[j] == w && mode_height[j] == h)
+            already = 1;
+        }
+        if (already)
+          continue;
+        mode_width[num_modes] = w;
+        mode_height[num_modes] = h;
+        num_modes++;
+        num_portrait++;
+      }
+    }
   }
 #endif
 
@@ -1560,7 +1593,9 @@ void picasso_InitResolutions (void)
       int pixelFormat = 1 << rgbFormat;
   	  pixelFormat |= RGBFF_CHUNKY;
       
-  	  if ((mode_width[i] <= device_w && mode_height[i] <= device_h) ||
+  	  // A portrait mode was made from the device's size, so it fits it turned
+  	  bool portrait = i >= num_modes - num_portrait;
+  	  if ((mode_width[i] <= device_w && mode_height[i] <= device_h) || portrait ||
   	      SDL_VideoModeOK (mode_width[i], mode_height[i], 16, SDL_SWSURFACE))
   	  {
   	    DisplayModes[count].res.width = mode_width[i];
@@ -1581,6 +1616,22 @@ void picasso_InitResolutions (void)
   sortmodes();
   modesList();
   DisplayModes = Displays[0].DisplayModes;
+}
+
+
+// The list again, after "Portrait RTG modes" changed in the menu. The Amiga
+// takes it at boot (picasso96_alloc), so before the emulation has started
+// only: the menu keeps the option disabled while it runs.
+void picasso_RebuildResolutions (void)
+{
+  if (Displays[0].DisplayModes != NULL) {
+    xfree (Displays[0].DisplayModes);
+    Displays[0].DisplayModes = NULL;
+  }
+  xfree (Displays[0].name);
+  xfree (Displays[0].name2);
+  Displays[0].name = Displays[0].name2 = NULL;
+  picasso_InitResolutions ();
 }
 
 
