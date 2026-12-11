@@ -3510,7 +3510,7 @@ index 000000000..9b9ce94be
 +	}
 +}
 diff --git a/project/java/Settings.java b/project/java/Settings.java
-index c99131b2a..5210de167 100644
+index c99131b2a..15e2c906a 100644
 --- a/project/java/Settings.java
 +++ b/project/java/Settings.java
 @@ -613,6 +613,7 @@ public class Settings
@@ -3521,7 +3521,7 @@ index c99131b2a..5210de167 100644
  		if( Globals.SwVideoMode && Globals.MultiThreadedVideo )
  			nativeSetVideoMultithreaded();
  		applyMouseEmulationOptions();
-@@ -940,6 +941,128 @@ public class Settings
+@@ -940,6 +941,129 @@ public class Settings
  
  	static final int SDL_ANDROID_CONFIG_VIDEO_DEPTH_BPP = 0;
  	static final int SDL_ANDROID_CONFIG_VIDEO_ORIENTATION_PORTRAIT = 1;
@@ -3532,6 +3532,7 @@ index c99131b2a..5210de167 100644
 +	static final int SDL_ANDROID_CONFIG_KEEP_ASPECT_RATIO = 6;
 +	static final int SDL_ANDROID_CONFIG_VIDEO_MULTITHREADED = 7;
 +	static final int SDL_ANDROID_CONFIG_EXTERNAL_MONITOR = 8;
++	static final int SDL_ANDROID_CONFIG_VIDEO_ORIENTATION = 9;
 +
 +	// Re-applies the on-screen control settings to the running app. The settings menu
 +	// only ever applies them at startup, but an app that offers them in its own UI
@@ -3650,7 +3651,7 @@ index c99131b2a..5210de167 100644
  
  	public static void setConfigOptionFromSDL(int option, int value)
  	{
-@@ -951,6 +1074,36 @@ public class Settings
+@@ -951,6 +1075,61 @@ public class Settings
  			case SDL_ANDROID_CONFIG_VIDEO_ORIENTATION_PORTRAIT:
  				Globals.HorizontalOrientation = (value == 0);
  				break;
@@ -3680,6 +3681,31 @@ index c99131b2a..5210de167 100644
 +			case SDL_ANDROID_CONFIG_EXTERNAL_MONITOR:
 +				ExternalMonitor.setWanted(value != 0);
 +				break;
++			case SDL_ANDROID_CONFIG_VIDEO_ORIENTATION:
++			{
++				final boolean auto = (value == 2);
++				final boolean horizontal = (value != 1);
++				if( Globals.AutoDetectOrientation == auto && (auto || Globals.HorizontalOrientation == horizontal) )
++					break;
++				Globals.AutoDetectOrientation = auto;
++				if( !auto )
++					Globals.HorizontalOrientation = horizontal;
++				final MainActivity p = MainActivity.instance;
++				if( p != null )
++				{
++					p.runOnUiThread(new Runnable()
++					{
++						public void run()
++						{
++							if( auto )
++								Globals.HorizontalOrientation = p.isCurrentOrientationHorizontal();
++							p.setScreenOrientation();
++							Save(p);
++						}
++					});
++				}
++				break;
++			}
 +			case SDL_ANDROID_CONFIG_VIDEO_MULTITHREADED:
 +				Globals.MultiThreadedVideo = (value != 0);
 +				setVideoThreadTrial(MainActivity.instance, value != 0 ? VIDEO_THREAD_TRIAL_PENDING : null);
@@ -3687,7 +3713,7 @@ index c99131b2a..5210de167 100644
  			default:
  				Log.e("SDL", "setConfigOptionFromSDL: cannot find option with ID " + option + ", value " + value);
  				break;
-@@ -994,6 +1147,7 @@ public class Settings
+@@ -994,6 +1173,7 @@ public class Settings
  	private static native void nativeSetKeymapKeyMultitouchGesture(int keynum, int key);
  	private static native void nativeSetMultitouchGestureSensitivity(int sensitivity);
  	public static native void nativeSetTouchscreenCalibration(int x1, int y1, int x2, int y2);
@@ -3696,7 +3722,7 @@ index c99131b2a..5210de167 100644
  	public static native void  nativeSetEnv(final String name, final String value);
  	public static native int   nativeChmod(final String name, int mode);
 diff --git a/project/java/Video.java b/project/java/Video.java
-index f0a437bb6..9853d43fb 100644
+index f0a437bb6..d591e06dd 100644
 --- a/project/java/Video.java
 +++ b/project/java/Video.java
 @@ -81,6 +81,10 @@ abstract class DifferentTouchInput
@@ -3729,6 +3755,15 @@ index f0a437bb6..9853d43fb 100644
  				touchEvents[0].pressure = Mouse.MAX_HOVER_DISTANCE;
  				touchEvents[0].size = 0;
  				//if( event.getAxisValue(MotionEvent.AXIS_DISTANCE) != 0.0f )
+@@ -631,7 +643,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+ 	public void onSurfaceChanged(GL10 gl, int w, int h)
+ 	{
+ 		Log.i("SDL", "libSDL: DemoRenderer.onSurfaceChanged(): paused " + mPaused + " mFirstTimeStart " + mFirstTimeStart + " w " + w + " h " + h);
+-		if( w < h && Globals.HorizontalOrientation )
++		if( w < h && Globals.HorizontalOrientation && !Globals.AutoDetectOrientation )
+ 		{
+ 			// Sometimes when Android awakes from lockscreen, portrait orientation is kept
+ 			int x = w;
 @@ -647,6 +659,16 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  				Globals.TouchscreenCalibration[2], Globals.TouchscreenCalibration[3]);
  	}
@@ -4568,10 +4603,10 @@ index a32209124..bdff81492 100755
          highlightColor.a = alpha;
          shadowColor = faceColor - 0x303030;
 diff --git a/project/jni/sdl-1.2/include/SDL_android.h b/project/jni/sdl-1.2/include/SDL_android.h
-index 14d8a4dd1..fa63eac9d 100644
+index 14d8a4dd1..eca25dcbb 100644
 --- a/project/jni/sdl-1.2/include/SDL_android.h
 +++ b/project/jni/sdl-1.2/include/SDL_android.h
-@@ -139,14 +139,91 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
+@@ -139,14 +139,94 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_RestartMyself(const char *restartParams
  enum {
  	SDL_ANDROID_CONFIG_VIDEO_DEPTH_BPP = 0, /* Can be 16 or 24 for software video modes, OpenGL supports 16/24/32 */
  	SDL_ANDROID_CONFIG_VIDEO_ORIENTATION_PORTRAIT = 1, /* 0 = landscape screen orientation, 1 = portrait screen orientation */
@@ -4588,6 +4623,9 @@ index 14d8a4dd1..fa63eac9d 100644
 +	                                               It crashes on some devices, so it is turned on for a trial: unless the
 +	                                               app calls SDL_ANDROID_ConfirmConfigOptions() on the first start with it,
 +	                                               the start after that turns it off again. */
++	SDL_ANDROID_CONFIG_VIDEO_ORIENTATION = 9, /* 0 = landscape, 1 = portrait, 2 = follows the device.
++	                                             Applied at once and saved; the app gets SDL_VIDEORESIZE
++	                                             once the screen has turned. */
  	/* TODO: more options, see Globals.java */
  };
  
@@ -4664,7 +4702,7 @@ index 14d8a4dd1..fa63eac9d 100644
  extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  	int relativeMovement, int relativeMovementSpeed, int relativeMovementAcceleration,
  	int leftClickMode, int leftClickKey, int leftClickTimeout,
-@@ -159,6 +236,20 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
+@@ -159,6 +239,20 @@ extern DECLSPEC void SDLCALL SDL_ANDROID_SetMouseEmulationMode(
  
  extern DECLSPEC int SDLCALL SDL_ANDROID_GetMouseEmulationMode();
  
@@ -4993,7 +5031,7 @@ index e60943edf..9a7accf6d 100644
  extern void SDL_ANDROID_MainThreadPushMultitouchMotion(int id, int x, int y, int force); // SDL 1.3 only
  extern void SDL_ANDROID_MainThreadPushJoystickAxis(int joy, int axis, int value);
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
-index 46e78dc81..c0d3c75c4 100644
+index 46e78dc81..b8f45959b 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo-1.2.c
 @@ -295,6 +295,13 @@ int ANDROID_VideoInit(_THIS, SDL_PixelFormat *vformat)
@@ -5010,7 +5048,7 @@ index 46e78dc81..c0d3c75c4 100644
  	// These modes come first, because they preserve aspect ratio and keep pixels square
  	i++; SDL_modelist[i]->w = SDL_ANDROID_sWindowWidth * 8 / 9; SDL_modelist[i]->h = SDL_ANDROID_sWindowHeight * 8 / 9; // 8 / 9 : 1920x1080 -> 1706x960
  	i++; SDL_modelist[i]->w = SDL_ANDROID_sWindowWidth * 7 / 8; SDL_modelist[i]->h = SDL_ANDROID_sWindowHeight * 7 / 8; // 7 / 8 : 1920x1080 -> 1680x945
-@@ -438,21 +445,19 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
+@@ -438,21 +445,20 @@ SDL_Surface *ANDROID_SetVideoMode(_THIS, SDL_Surface *current,
  		SDL_ANDROID_sWindowHeight = SDL_ANDROID_sRealWindowHeight;
  
  		SDL_ANDROID_ForceClearScreenRectAmount = 0;
@@ -5025,13 +5063,15 @@ index 46e78dc81..c0d3c75c4 100644
 -				// and expects those 256 pixels to stretch 2x height like on a TV interlaced display.
 -				SDL_ANDROID_sWindowWidth = SDL_ANDROID_sWindowHeight * 4 / 3;
 -
+-			SDL_ANDROID_ForceClearScreenRectAmount = 2;
 +			// The shape the app asked for, bars on whichever sides it leaves
 +			SDL_ANDROID_ForceClearScreenRectAmount = 4;
 +		}
 +		else if( SDL_ANDROID_ScreenKeep43Ratio )
 +		{
 +			SDL_ANDROID_FitKeep43Ratio(width, height);
- 			SDL_ANDROID_ForceClearScreenRectAmount = 2;
++			// bars at the top and bottom too on a portrait screen
++			SDL_ANDROID_ForceClearScreenRectAmount = 4;
  		}
  
  		window.x = (SDL_ANDROID_sRealWindowWidth - SDL_ANDROID_sWindowWidth) / 2;
@@ -5040,7 +5080,7 @@ index 46e78dc81..c0d3c75c4 100644
  		window.w = width;
  		window.h = height;
  
-@@ -1264,10 +1269,29 @@ void SDL_ANDROID_VideoContextRecreated()
+@@ -1264,10 +1270,29 @@ void SDL_ANDROID_VideoContextRecreated()
  		}
  	}
  
@@ -5073,7 +5113,7 @@ index 46e78dc81..c0d3c75c4 100644
  
  	if( ! sdl_opengl )
  	{
-@@ -1277,7 +1301,7 @@ void SDL_ANDROID_VideoContextRecreated()
+@@ -1277,7 +1302,7 @@ void SDL_ANDROID_VideoContextRecreated()
  		// Re-apply our custom 4:3 screen aspect ratio
  #if SDL_VIDEO_OPENGL_ES_VERSION == 1
  		glViewport(0, 0, SDL_ANDROID_sRealWindowWidth, SDL_ANDROID_sRealWindowHeight);
@@ -5083,7 +5123,7 @@ index 46e78dc81..c0d3c75c4 100644
  		for( i = 0; i < HwSurfaceCount; i++ )
  		{
 diff --git a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
-index 002d0d9e0..9427f7efc 100644
+index 002d0d9e0..ee7cbefbd 100644
 --- a/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 +++ b/project/jni/sdl-1.2/src/video/android/SDL_androidvideo.c
 @@ -32,6 +32,7 @@ If you compile this code with SDL 1.3 or newer, or use in some other way, the li
@@ -5094,7 +5134,7 @@ index 002d0d9e0..9427f7efc 100644
  
  #include "SDL_opengles.h"
  
-@@ -64,6 +65,58 @@ int SDL_ANDROID_sRealWindowHeight = 0;
+@@ -64,6 +65,66 @@ int SDL_ANDROID_sRealWindowHeight = 0;
  
  int SDL_ANDROID_ScreenKeep43Ratio = 0;
  
@@ -5148,12 +5188,20 @@ index 002d0d9e0..9427f7efc 100644
 +		// this is needede for Uae4all2, which has 640x256 video mode,
 +		// and expects those 256 pixels to stretch 2x height like on a TV interlaced display.
 +		SDL_ANDROID_sWindowWidth = SDL_ANDROID_sWindowHeight * 4 / 3;
++	// A portrait screen is narrower than 4:3: fit the width instead, with black
++	// bars at the top and bottom, as SDL_ANDROID_FitScreenAspect() does
++	if( SDL_ANDROID_sWindowWidth > SDL_ANDROID_sRealWindowWidth )
++	{
++		SDL_ANDROID_sWindowWidth = SDL_ANDROID_sRealWindowWidth;
++		SDL_ANDROID_sWindowHeight = SDL_ANDROID_sRealWindowWidth * 3 / 4;
++		SDL_ANDROID_sWindowHeight += (SDL_ANDROID_sRealWindowHeight - SDL_ANDROID_sWindowHeight) & 1;
++	}
 +}
 +
  SDL_Rect SDL_ANDROID_ForceClearScreenRect[4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
  int SDL_ANDROID_ForceClearScreenRectAmount = 0;
  
-@@ -91,7 +144,20 @@ static jmethodID JavaRequestCloudLoad = NULL;
+@@ -91,7 +152,20 @@ static jmethodID JavaRequestCloudLoad = NULL;
  static jmethodID JavaRequestOpenExternalApp = NULL;
  static jmethodID JavaRequestRestartMyself = NULL;
  static jmethodID JavaRequestSetConfigOption = NULL;
@@ -5174,7 +5222,7 @@ index 002d0d9e0..9427f7efc 100644
  static jmethodID JavaSetCapturedMousePosition = NULL;
  static int glContextLost = 0;
  static int showScreenKeyboardDeferred = 0;
-@@ -201,8 +267,10 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
+@@ -201,8 +275,10 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeResize) ( JNIEnv*  env, jobject  thiz, jint
  	SDL_ANDROID_sWindowWidth = w;
  	SDL_ANDROID_sWindowHeight = h;
  	SDL_ANDROID_ScreenKeep43Ratio = keepRatio;
@@ -5187,7 +5235,7 @@ index 002d0d9e0..9427f7efc 100644
  
  	__android_log_print(ANDROID_LOG_INFO, "libSDL", "Physical screen resolution is %dx%d 43Ratio %d", w, h, keepRatio);
  }
-@@ -398,7 +466,20 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
+@@ -398,7 +474,20 @@ JAVA_EXPORT_NAME(DemoRenderer_nativeInitJavaCallbacks) ( JNIEnv*  env, jobject t
  	JavaRequestOpenExternalApp = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "openExternalApp", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
  	JavaRequestRestartMyself = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "restartMyself", "(Ljava/lang/String;)V");
  	JavaRequestSetConfigOption = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setConfigOptionFromSDL", "(II)V");
@@ -5208,7 +5256,7 @@ index 002d0d9e0..9427f7efc 100644
  	JavaSetCapturedMousePosition = (*JavaEnv)->GetMethodID(JavaEnv, JavaRendererClass, "setCapturedMousePosition", "(II)V");
  
  	ANDROID_InitOSKeymap();
-@@ -656,6 +737,235 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
+@@ -656,6 +745,235 @@ void SDLCALL SDL_ANDROID_SetConfigOption(int option, int value)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaRequestSetConfigOption, (jint)option, (jint)value );
  }
  
@@ -5444,7 +5492,7 @@ index 002d0d9e0..9427f7efc 100644
  void SDLCALL SDL_ANDROID_OpenExternalWebBrowser(const char *url)
  {
  	SDL_ANDROID_OpenExternalApp(NULL, NULL, url);
-@@ -667,6 +977,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
+@@ -667,6 +985,14 @@ void SDLCALL SDL_ANDROID_SetSystemMousePointerVisible(int visible)
  	(*JavaEnv)->CallVoidMethod( JavaEnv, JavaRenderer, JavaSetSystemMousePointerVisible, (jint)visible );
  }
  

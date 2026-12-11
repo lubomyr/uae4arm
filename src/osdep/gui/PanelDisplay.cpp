@@ -53,6 +53,11 @@ static gcn::UaeDropDown* cboScreenRatio;
 static const TCHAR* screenRatioLabels[] = { _T("Stretch"), _T("4:3"), _T("Correct") };
 static gcn::GenericListModel screenRatioList(screenRatioLabels, 3);
 extern void gui_set_screen_ratio(int keep);
+static gcn::Label* lblOrientation;
+static gcn::UaeDropDown* cboOrientation;
+static const TCHAR* orientationLabels[] = { _T("Landscape"), _T("Portrait"), _T("Auto") };
+static gcn::GenericListModel orientationList(orientationLabels, 3);
+extern void onscreen_orientation(int orientation);
 static gcn::UaeCheckBox* chkExternalMonitor;
 static gcn::Label* lblExternalMonitor;
 extern void onscreen_screen_size(int *w, int *h);
@@ -118,6 +123,7 @@ static void RefreshPanelDisplay(void)
 #ifdef ANDROIDSDL
   cboScreenRatio->setSelected(std::min(std::max(workprefs.keepAspectRatio, 0), 2));
   chkExternalMonitor->setSelected(workprefs.externalMonitor != 0);
+  cboOrientation->setSelected(std::min(std::max(workprefs.orientation, 0), 2));
 #endif
 }
 
@@ -131,6 +137,8 @@ void PollPanelDisplay(void)
   static int screen_w = 0, screen_h = 0;
   int w, h;
 
+  // the menu turns at once, also for a configuration just loaded
+  onscreen_orientation(workprefs.orientation);
   if (chkExternalMonitor != NULL) {
     SDL_ANDROID_ExternalMonitorSize(&w, &h);
     if (w != shown_w || h != shown_h) {
@@ -200,6 +208,9 @@ class AmigaScreenActionListener : public gcn::ActionListener
 
       } else if (actionEvent.getSource() == chkExternalMonitor) {
         workprefs.externalMonitor = chkExternalMonitor->isSelected() ? 1 : 0;
+
+      } else if (actionEvent.getSource() == cboOrientation) {
+        workprefs.orientation = cboOrientation->getSelected();
 
       }
 #endif
@@ -301,6 +312,13 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
   chkExternalMonitor->addActionListener(amigaScreenActionListener);
   lblExternalMonitor = new gcn::Label("Disconnected");
   lblExternalMonitor->adjustSize();
+
+  lblOrientation = new gcn::Label("Orientation:");
+  cboOrientation = new gcn::UaeDropDown(&orientationList);
+  cboOrientation->setSize(110, DROPDOWN_HEIGHT);
+  cboOrientation->setBaseColor(gui_baseCol);
+  cboOrientation->setId("Orientation");
+  cboOrientation->addActionListener(amigaScreenActionListener);
 #endif
 
 	grpAmigaScreen = new gcn::Window("Amiga Screen");
@@ -352,6 +370,8 @@ void InitPanelDisplay(const struct _ConfigCategory& category)
     category.panel->add(lblExternalMonitor, DISTANCE_BORDER + 230, posY);
     category.panel->add(lblScreenRatio, DISTANCE_BORDER, ratioY + 2);
     category.panel->add(cboScreenRatio, DISTANCE_BORDER + lblScreenRatio->getWidth() + 8, ratioY);
+    category.panel->add(lblOrientation, DISTANCE_BORDER + 230, ratioY + 2);
+    category.panel->add(cboOrientation, DISTANCE_BORDER + 230 + lblOrientation->getWidth() + 8, ratioY);
   }
 #endif
 
@@ -382,6 +402,8 @@ void ExitPanelDisplay(const struct _ConfigCategory& category)
   delete cboScreenRatio;
   delete chkExternalMonitor;
   delete lblExternalMonitor;
+  delete lblOrientation;
+  delete cboOrientation;
   chkExternalMonitor = NULL;
   lblExternalMonitor = NULL;
 #endif
@@ -423,6 +445,9 @@ bool HelpPanelDisplay(std::vector<std::string> &helptext)
   helptext.push_back("own shape and squeezes a wider one to 4:3. \"Correct\" shows every mode in its real shape, with black bars:");
   helptext.push_back("the Amiga's screens as on a PAL or NTSC monitor, RTG modes with square pixels - except 320 or 640 wide");
   helptext.push_back("and 200, 256, 400 or 512 high, which are shown like the Amiga's own.");
+  helptext.push_back(" ");
+  helptext.push_back("\"Orientation\" turns the screen: \"Landscape\" or \"Portrait\" keep it that way, \"Auto\" follows the way");
+  helptext.push_back("the device is held.");
 #endif
   return true;
 }

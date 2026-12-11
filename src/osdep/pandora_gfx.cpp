@@ -267,6 +267,20 @@ void set_mousehack_mode(int on)
   SDL_ANDROID_SetMouseEmulationMode(relative, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
 }
 
+// Turns the screen: 0 = landscape, 1 = portrait, 2 = as the device is held.
+// The wrapper sends a resize once the screen has turned, which sets the
+// menu's mode again (PollPanelDisplay) and moves the on-screen controls.
+void onscreen_orientation(int orientation)
+{
+  static int last = -1;
+  if (orientation < 0 || orientation > 2)
+    orientation = 0;
+  if (orientation != last) {
+    last = orientation;
+    SDL_ANDROID_SetConfigOption(SDL_ANDROID_CONFIG_VIDEO_ORIENTATION, orientation);
+  }
+}
+
 // Asks the wrapper to show the picture on the external monitor, or not
 void onscreen_external_monitor(int on)
 {
@@ -329,6 +343,7 @@ static void update_onscreen_appearance()
   }
 
   onscreen_external_monitor(changed_prefs.externalMonitor);
+  onscreen_orientation(changed_prefs.orientation);
 
   // The time a finger held still takes to click, of the wrapper's settings
   // menu (0-4) or that menu's own (-2)
