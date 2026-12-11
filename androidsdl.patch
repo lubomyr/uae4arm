@@ -3722,7 +3722,7 @@ index c99131b2a..15e2c906a 100644
  	public static native void  nativeSetEnv(final String name, final String value);
  	public static native int   nativeChmod(final String name, int mode);
 diff --git a/project/java/Video.java b/project/java/Video.java
-index f0a437bb6..d591e06dd 100644
+index f0a437bb6..63d79d010 100644
 --- a/project/java/Video.java
 +++ b/project/java/Video.java
 @@ -81,6 +81,10 @@ abstract class DifferentTouchInput
@@ -3781,7 +3781,20 @@ index f0a437bb6..d591e06dd 100644
  	int mLastPendingResize = 0;
  	public void onWindowResize(final int w, final int h)
  	{
-@@ -665,7 +687,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -655,6 +677,12 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+ 		Log.d("SDL", "libSDL: DemoRenderer.onWindowResize(): " + w + "x" + h);
+ 		mLastPendingResize ++;
+ 		final int resizeThreadIndex = mLastPendingResize;
++		// The screen turned to the orientation asked for: take it at once, or the old
++		// picture flickers in the new shape until then. The long wait is for sizes
++		// swapped for a moment, as Samsung multiwindow does at the lockscreen.
++		boolean turned = mWidth != 0 && mHeight != 0 && (w > h) != (mWidth > mHeight);
++		boolean asked = Globals.AutoDetectOrientation || (w > h) == Globals.HorizontalOrientation;
++		final int delay = (turned && asked) ? 100 : 2000;
+ 		context.mGLView.postDelayed(new Runnable()
+ 		{
+ 			public void run()
+@@ -665,7 +693,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  				int ww = w - w % 2;
  				int hh = h - h % 2;
  				View topView = context.getWindow().peekDecorView();
@@ -3790,7 +3803,16 @@ index f0a437bb6..d591e06dd 100644
  				{
  					ww = topView.getWidth() - topView.getWidth() % 2;
  					hh = topView.getHeight() - topView.getHeight() % 2;
-@@ -711,6 +733,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -682,7 +710,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+ 				if (Globals.AutoDetectOrientation && (ww > hh) != (mWidth > mHeight))
+ 					Globals.HorizontalOrientation = (ww > hh);
+ 			}
+-		}, 2000);
++		}, delay);
+ 	}
+ 
+ 	public void onSurfaceDestroyed()
+@@ -711,6 +739,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  			try { Thread.sleep(200); } catch (InterruptedException eeee) {}
  
  		Settings.Apply(context);
@@ -3798,7 +3820,7 @@ index f0a437bb6..d591e06dd 100644
  		Settings.nativeSetEnv( "DISPLAY_RESOLUTION_WIDTH", String.valueOf(Math.max(mWidth, mHeight)) );
  		Settings.nativeSetEnv( "DISPLAY_RESOLUTION_HEIGHT", String.valueOf(Math.min(mWidth, mHeight)) ); // In Kitkat with immersive mode, getWindowManager().getDefaultDisplay().getMetrics() return inaccurate height
  
-@@ -748,6 +771,14 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -748,6 +777,14 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  			super.SwapBuffers();
  		}
  
@@ -3813,7 +3835,7 @@ index f0a437bb6..d591e06dd 100644
  		// Unblock event processing thread only after we've finished rendering
  		if( context.isScreenKeyboardShown() && !context.keyboardWithoutTextInputShown )
  		{
-@@ -950,6 +981,11 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -950,6 +987,11 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  		context.setSystemMousePointerVisible(visible);
  	}
  
@@ -3825,7 +3847,7 @@ index f0a437bb6..d591e06dd 100644
  	public void restartMyself(String restartParams)
  	{
  		Intent intent = new Intent(context, RestartMainActivity.class);
-@@ -963,6 +999,72 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -963,6 +1005,72 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  		Settings.setConfigOptionFromSDL(option, value);
  	}
  
@@ -3898,7 +3920,7 @@ index f0a437bb6..d591e06dd 100644
  	private int PowerOf2(int i)
  	{
  		int value = 1;
-@@ -981,6 +1083,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -981,6 +1089,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  	public static native void nativeTextInput( int ascii, int unicode );
  	public static native void nativeTextInputFinished();
  	public static native void nativeClipboardChanged();
@@ -3906,7 +3928,7 @@ index f0a437bb6..d591e06dd 100644
  
  	private MainActivity context = null;
  	public AccelerometerReader accelerometer = null;
-@@ -991,6 +1094,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
+@@ -991,6 +1100,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer
  	private EGLSurface mEglSurface = null;
  	private EGLContext mEglContext = null;
  	private boolean mGlContextLost = false;
@@ -3914,7 +3936,7 @@ index f0a437bb6..d591e06dd 100644
  	public boolean mGlSurfaceCreated = false;
  	public boolean mPaused = false;
  	private boolean mFirstTimeStart = true;
-@@ -1011,6 +1115,10 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1011,6 +1121,10 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		setContentDescription(context.getResources().getString(R.string.app_name));
  	}
  
@@ -3925,7 +3947,7 @@ index f0a437bb6..d591e06dd 100644
  	@Override
  	public boolean onKeyDown(int keyCode, final KeyEvent event)
  	{
-@@ -1025,10 +1133,14 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1025,10 +1139,14 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				if( (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE )
  					mouseInput = true;
  			}
@@ -3943,7 +3965,7 @@ index f0a437bb6..d591e06dd 100644
  				return true;
  			}
  			else if( mParent.keyboardWithoutTextInputShown )
-@@ -1036,6 +1148,12 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1036,6 +1154,12 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				return true;
  			}
  		}
@@ -3956,7 +3978,7 @@ index f0a437bb6..d591e06dd 100644
  
  		if( nativeKey( keyCode, 1, event.getUnicodeChar(), DifferentTouchInput.processGamepadDeviceId(event.getDevice()) ) == 0 )
  			return super.onKeyDown(keyCode, event);
-@@ -1056,10 +1174,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1056,10 +1180,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				if( (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE )
  					mouseInput = true;
  			}
@@ -3969,7 +3991,7 @@ index f0a437bb6..d591e06dd 100644
  				return true;
  			}
  			else if( mParent.keyboardWithoutTextInputShown )
-@@ -1068,6 +1187,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1068,6 +1193,11 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  				return true;
  			}
  		}
@@ -3981,7 +4003,7 @@ index f0a437bb6..d591e06dd 100644
  
  		if( nativeKey( keyCode, 0, event.getUnicodeChar(), DifferentTouchInput.processGamepadDeviceId(event.getDevice()) ) == 0 )
  			return super.onKeyUp(keyCode, event);
-@@ -1106,6 +1230,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1106,6 +1236,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  	@Override
  	public boolean onTouchEvent(final MotionEvent event)
  	{
@@ -3990,7 +4012,7 @@ index f0a437bb6..d591e06dd 100644
  		if( mParent.keyboardWithoutTextInputShown && mParent._screenKeyboard != null &&
  			mParent._screenKeyboard.getY() <= event.getY() )
  		{
-@@ -1122,9 +1248,39 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1122,9 +1254,39 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		return true;
  	};
  
@@ -4030,7 +4052,7 @@ index f0a437bb6..d591e06dd 100644
  		DifferentTouchInput.touchInput.processGenericEvent(event);
  		return true;
  	}
-@@ -1147,6 +1303,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1147,6 +1309,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  		//				" W " + this.getWidth() + " H " + this.getHeight() + " getX " + event.getX() + " getY " + event.getY() +
  		//				" RelX " + event.getAxisValue(MotionEvent.AXIS_RELATIVE_X) + " RelY " + event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y) );
  
@@ -4038,7 +4060,7 @@ index f0a437bb6..d591e06dd 100644
  		event.setLocation(DifferentTouchInput.capturedMouseX, DifferentTouchInput.capturedMouseY);
  		event.setAction(MotionEvent.ACTION_HOVER_MOVE);
  
-@@ -1165,6 +1322,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1165,6 +1328,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  	{
  		Log.v("SDL", "DemoGLSurfaceView::onPointerCaptureChange(): " + hasCapture);
  		super.onPointerCaptureChange(hasCapture);
@@ -4046,7 +4068,7 @@ index f0a437bb6..d591e06dd 100644
  		DifferentTouchInput.capturedMouseX = this.getWidth() / 2;
  		DifferentTouchInput.capturedMouseY = this.getHeight() / 2;
  	}
-@@ -1210,12 +1368,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
+@@ -1210,12 +1374,15 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
  			setFocusableInTouchMode(true);
  			setFocusable(true);
  			requestFocus();
