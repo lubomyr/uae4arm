@@ -732,13 +732,13 @@ void InitPanelQuickstart(const struct _ConfigCategory& category)
 
   bIgnoreListChange = false;
     
-  cboModel->setSelected(quickstart_model);
+  // Take the model from the loaded configuration first: the list of its
+  // configurations depends on it.
+  SetModelFromConfig();
   CountModelConfigs();
   cboConfig->setSelected(quickstart_conf);
   SetControlState(quickstart_model);
-  
-  SetModelFromConfig();
-  
+
   RefreshPanelQuickstart();
 }
 
