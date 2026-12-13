@@ -31,3 +31,13 @@ for l in mhiuae; do
 	python3 hunk.py $l.bin ../amigaApps/Libs/MHI/$l.library $l.rel
 	rm -f $l.o $l.elf $l.bin $l.rel
 done
+
+# Tests: built next to their sources into tests/, not shipped in amigaApps;
+# the FPU ones need -m68040 for the FPU instructions
+mkdir -p tests
+for t in FpuTest; do
+	m68k-linux-gnu-as -m68040 -o $t.o $t.s
+	m68k-linux-gnu-objcopy -O binary -j .text $t.o $t.bin
+	python3 hunk.py $t.bin tests/$t
+	rm -f $t.o $t.bin
+done
