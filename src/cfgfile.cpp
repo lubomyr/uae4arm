@@ -1753,7 +1753,9 @@ static int cfgfile_parse_host (struct uae_prefs *p, TCHAR *option, TCHAR *value)
 				p->cdslots[i].name[sizeof(p->cdslots[i].name) / sizeof(TCHAR) - 1] = 0;
 				p->cdslots[i].inuse = true;
 				p->cdslots[i].type = type;
-				if (value[0] == 0 || !_tcsicmp(value, _T("empty")) || !_tcscmp(value, _T("."))) {
+				// "cdimage0=,image" is a drive without a disc (CD drive ticked,
+				// no image chosen, as the CD32 and CDTV presets set it up): keep it.
+				if ((value[0] == 0 && type == SCSI_UNIT_DEFAULT) || !_tcsicmp(value, _T("empty")) || !_tcscmp(value, _T("."))) {
 					value[0] = 0;
 					p->cdslots[i].name[0] = 0;
 					p->cdslots[i].inuse = false;
