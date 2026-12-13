@@ -17,6 +17,11 @@
 #endif
 
 
+// First character of a row that is the title of a group: the row is drawn
+// with a triangle pointing right (closed group) or down (open group)
+#define UAELISTBOX_CLOSED '\x01'
+#define UAELISTBOX_OPEN   '\x02'
+
 namespace gcn
 {
   class GCN_CORE_DECLSPEC UaeListBox : public ListBox

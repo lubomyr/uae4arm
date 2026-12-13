@@ -333,7 +333,7 @@ void ReadConfigFileList(void)
     removeFileExtension(tmp->Name);
 		struct uae_prefs *p = cfgfile_open(tmp->FullPath, NULL);
 		if (p) {
-			cfgfile_get_description(p, NULL, tmp->Description, NULL);
+			cfgfile_get_description(p, NULL, tmp->Description, tmp->Category, NULL);
 			cfgfile_close(p);
 		}
     ConfigFilesList.push_back(tmp);

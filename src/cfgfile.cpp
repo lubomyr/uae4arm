@@ -967,6 +967,8 @@ static void cfgfile_save_options (struct zfile *f, struct uae_prefs *p, int type
   int i;
 
   cfgfile_write_str (f, _T("config_description"), p->description);
+  if (p->category[0])
+    cfgfile_write_str (f, _T("config_category"), p->category);
   cfgfile_write_bool (f, _T("config_hardware"), type & CONFIG_TYPE_HARDWARE);
   cfgfile_write_bool (f, _T("config_host"), !!(type & CONFIG_TYPE_HOST));
   if (p->info[0])
@@ -1801,7 +1803,8 @@ static int cfgfile_parse_host (struct uae_prefs *p, TCHAR *option, TCHAR *value)
 	  return 1;
 
 	if (cfgfile_string (option, value, _T("config_info"), p->info, sizeof p->info / sizeof (TCHAR))
-	  || cfgfile_string (option, value, _T("config_description"), p->description, sizeof p->description / sizeof (TCHAR)))
+	  || cfgfile_string (option, value, _T("config_description"), p->description, sizeof p->description / sizeof (TCHAR))
+	  || cfgfile_string (option, value, _T("config_category"), p->category, sizeof p->category / sizeof (TCHAR)))
 	  return 1;
 
 	if (cfgfile_yesno (option, value, _T("floppy0wp"), &p->floppyslots[0].forcedwriteprotect)
@@ -3417,6 +3420,7 @@ static int cfgfile_load_2 (struct uae_prefs *p, const TCHAR *filename, bool real
 	    } else {
 				// metadata
     		cfgfile_string (line1b, line2b, _T("config_description"), p->description, sizeof p->description / sizeof (TCHAR));
+    		cfgfile_string (line1b, line2b, _T("config_category"), p->category, sizeof p->category / sizeof (TCHAR));
 	    }
 	  }
   }
@@ -3501,7 +3505,7 @@ void cfgfile_close(struct uae_prefs *p)
 	xfree(p);
 }
 
-int cfgfile_get_description (struct uae_prefs *p, const TCHAR *filename, TCHAR *description, int *type)
+int cfgfile_get_description (struct uae_prefs *p, const TCHAR *filename, TCHAR *description, TCHAR *category, int *type)
 {
 	bool alloc = false;
 
@@ -3517,6 +3521,8 @@ int cfgfile_get_description (struct uae_prefs *p, const TCHAR *filename, TCHAR *
 		return 0;
 	if (description)
 		_tcscpy (description, p->description);
+	if (category)
+		_tcscpy (category, p->category);
 	if (alloc) {
 		cfgfile_close(p);
 	}

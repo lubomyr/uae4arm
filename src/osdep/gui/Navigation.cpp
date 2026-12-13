@@ -92,7 +92,8 @@ static NavigationMap navMap[] =
 
 // PanelConfig
   { "ConfigList",     "Configurations", "ConfigName",     "",               "" },
-  { "ConfigName",     "Configurations", "Configurations", "ConfigList",     "ConfigDesc" },
+  { "ConfigName",     "Configurations", "ConfigCategory", "ConfigList",     "ConfigDesc" },
+  { "ConfigCategory", "ConfigName",     "Configurations", "ConfigList",     "ConfigDesc" },
   { "ConfigDesc",     "Configurations", "Configurations", "ConfigName",     "ConfigLoad" },
   { "ConfigLoad",     "Configurations", "ConfigSave",     "ConfigDesc",     "ConfigList" },
   { "ConfigSave",     "ConfigLoad",     "CfgDelete",      "ConfigDesc",     "ConfigList" },

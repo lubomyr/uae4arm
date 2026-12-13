@@ -121,13 +121,39 @@ namespace gcn
       			else
       			  text = subColumnList[col - 1]->getElementAt(i);
       			  
+      			// A row that starts with UAELISTBOX_CLOSED or UAELISTBOX_OPEN is the
+      			// title of a group: draw a triangle pointing right or down before it
+      			int textX = 1 + x;
+      			if (!text.empty() && (text[0] == UAELISTBOX_CLOSED || text[0] == UAELISTBOX_OPEN))
+      			{
+      			  int size = getFont()->getHeight() / 2;
+      			  if (size < 5)
+      			    size = 5;
+      			  size |= 1;  // odd, so the tip is one pixel
+      			  int half = size / 2;
+      			  int tx = textX + 2;
+      			  int ty = y + (rowHeight - size) / 2;
+      			  if (text[0] == UAELISTBOX_CLOSED)
+      			  {
+      			    for (int d = 0; d <= half; ++d)  // columns from the base to the tip
+      			      graphics->drawLine(tx + d, ty + d, tx + d, ty + size - 1 - d);
+      			  }
+      			  else
+      			  {
+      			    for (int d = 0; d <= half; ++d)  // rows from the base to the tip
+      			      graphics->drawLine(tx + d, ty + half / 2 + d, tx + size - 1 - d, ty + half / 2 + d);
+      			  }
+      			  text.erase(0, 1);
+      			  textX += size + 6;
+      			}
+
       			if (rowHeight > getFont()->getHeight())
       			{
-      				graphics->drawText(text, 1 + x, y + rowHeight / 2 - getFont()->getHeight() / 2);
+      				graphics->drawText(text, textX, y + rowHeight / 2 - getFont()->getHeight() / 2);
       			}
       			else
       			{
-      				graphics->drawText(text, 1 + x, y);
+      				graphics->drawText(text, textX, y);
       			}
           }
 
