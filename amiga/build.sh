@@ -33,9 +33,9 @@ for l in mhiuae; do
 done
 
 # Tests: built next to their sources into tests/, not shipped in amigaApps;
-# the FPU ones need -m68040 for the FPU instructions
+# -m68040 for the FPU instructions of FpuTest, the others are 68000 code
 mkdir -p tests
-for t in FpuTest; do
+for t in FpuTest EClockTest; do
 	m68k-linux-gnu-as -m68040 -o $t.o $t.s
 	m68k-linux-gnu-objcopy -O binary -j .text $t.o $t.bin
 	python3 hunk.py $t.bin tests/$t
