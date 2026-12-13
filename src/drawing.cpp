@@ -516,11 +516,16 @@ STATIC_INLINE void fill_line_16 (uae_u8 *buf, int start, int stop, int blank)
 	unsigned int i;
 	unsigned int rem = 0;
 	xcolnr col = getbgc (blank);
-	if (((uintptr_t)&b[start]) & 1)
+	if (start >= stop)
+		return;
+	// Pairs of pixels are written as 32-bit words: align the first one, and
+	// write an odd last pixel on its own, never one past stop (with an odd
+	// width that pixel lies beyond the end of the screen buffer).
+	if (((uintptr_t)&b[start]) & 2)
 		b[start++] = (uae_u16) col;
 	if (start >= stop)
 		return;
-	if (((uintptr_t)&b[stop]) & 1) {
+	if ((stop - start) & 1) {
 		rem++;
 		stop--;
 	}
