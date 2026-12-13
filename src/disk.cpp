@@ -44,7 +44,7 @@
 #define FLOPPY_WRITE_LEN (currprefs.floppy_write_length > 256 ? currprefs.floppy_write_length / 2 : (currprefs.ntscmode ? (FLOPPY_WRITE_LEN_NTSC / 2) : (FLOPPY_WRITE_LEN_PAL / 2)))
 #define FLOPPY_WRITE_MAXLEN 0x3800
 /* This works out to 350 PAL, 408 NTSC */
-#define FLOPPY_GAP_LEN (FLOPPY_WRITE_LEN - 11 * 544)
+#define FLOPPY_GAP_LEN(ddhd) ((FLOPPY_WRITE_LEN - 11 * 544) * (ddhd))
 /* 7 CCK per bit */
 #define NORMAL_FLOPPY_SPEED (7 * 256)
 /* max supported floppy drives, for small memory systems */
@@ -536,10 +536,10 @@ static int get_floppy_speed_from_image(drive *drv)
   l = drv->tracklen;
   drv->fourms = false;
 	if (!drv->tracktiming[0]) {
-		m = m * l / (2 * 8 * FLOPPY_WRITE_LEN * drv->ddhd);
+		m = m * (2 * 8 * FLOPPY_WRITE_LEN * drv->ddhd) / l;
 	}
 	// 4us track?
-	if (l < (FLOPPY_WRITE_LEN_PAL * 8) * 4 / 6) {
+	if (l < (FLOPPY_WRITE_LEN_PAL * 8 * drv->ddhd) * 4 / 6) {
 		m *= 2;
 		drv->fourms = true;
   }
@@ -748,7 +748,7 @@ static void updatemfmpos (drive *drv)
   drv->prevtracklen = drv->tracklen;
 }
 
-static void track_reset (drive *drv)
+static void track_reset (drive *drv, bool formatted)
 {
   drv->tracklen = FLOPPY_WRITE_LEN * drv->ddhd * 2 * 8;
 	drv->revolutions = 1;
@@ -756,16 +756,22 @@ static void track_reset (drive *drv)
   drv->buffered_side = -1;
   drv->skipoffset = -1;
   drv->tracktiming[0] = 0;
-  memset (drv->bigmfmbuf, 0xaa, FLOPPY_WRITE_LEN * 2 * drv->ddhd);
+	// 0x00 should be random but it would also require random timing info which is not worth the trouble.
+  memset (drv->bigmfmbuf, formatted ? 0xaa : 0x00, FLOPPY_WRITE_LEN * 2 * drv->ddhd);
   updatemfmpos (drv);
 }
 
 static int read_header_ext2 (struct zfile *diskfile, trackid *trackdata, int *num_tracks, int *ddhd)
 {
-  uae_u8 buffer[2 + 2 + 4 + 4];
+  uae_u8 buffer[2 + 2 + 4 + 4] = { 0 };
   trackid *tid;
   int offs;
-  int i;
+
+	for (int i = 0; i < MAX_TRACKS; i++) {
+		tid = trackdata + i;
+		tid->type = TRACK_NONE;
+		tid->bitlen = 0;
+	}
 
   zfile_fseek (diskfile, 0, SEEK_SET);
   zfile_fread (buffer, 1, 8, diskfile);
@@ -773,11 +779,18 @@ static int read_header_ext2 (struct zfile *diskfile, trackid *trackdata, int *nu
   	return 0;
   zfile_fread (buffer, 1, 4, diskfile);
   *num_tracks = buffer[2] * 256 + buffer[3];
+	// track data starts after all declared headers, including the ones that are not used
   offs = 8 + 2 + 2 + (*num_tracks) * (2 + 2 + 4 + 4);
+	// More tracks than trackdata[] holds wrote past its end
+	if (*num_tracks > MAX_TRACKS) {
+		write_log(_T("extadf: Too many tracks (%d), using %d\n"), *num_tracks, MAX_TRACKS);
+		*num_tracks = MAX_TRACKS;
+	}
 
-  for (i = 0; i < (*num_tracks); i++) {
+  for (int i = 0; i < (*num_tracks); i++) {
     tid = trackdata + i;
-    zfile_fread (buffer, 2 + 2 + 4 + 4, 1, diskfile);
+		if (!zfile_fread (buffer, 2 + 2 + 4 + 4, 1, diskfile))
+			break;
     tid->type = (image_tracktype)buffer[3];
     tid->revolutions = buffer[2] + 1;
     tid->len = buffer[5] * 65536 + buffer[6] * 256 + buffer[7];
@@ -914,7 +927,7 @@ static int iswritefileempty (struct uae_prefs *p, const TCHAR *name)
 {
   struct zfile *zf;
   bool wrprot;
-  uae_char buffer[8];
+  uae_char buffer[8] = { 0 };
   trackid td[MAX_TRACKS];
   int tracks, ddhd, i, ret;
 
@@ -1061,7 +1074,7 @@ static int drive_insert (drive * drv, struct uae_prefs *p, int dnum, const TCHAR
   }
 
   if (drv->diskfile == NULL) {
-  	track_reset (drv);
+  	track_reset (drv, true);
   	return 0;
   }
 
@@ -1626,16 +1639,17 @@ static void decode_amigados (drive *drv)
 {
   /* Normal AmigaDOS format track */
   int tr = drv->cyl * 2 + side;
+	int gap_len = FLOPPY_GAP_LEN(drv->ddhd);
   int sec;
 	int dstmfmoffset = 0;
   uae_u16 *dstmfmbuf = drv->bigmfmbuf;
-  int len = drv->num_secs * 544 + FLOPPY_GAP_LEN;
+  int len = drv->num_secs * 544 + gap_len;
 	int prevbit;
 
   trackid *ti = drv->trackdata + tr;
 	memset (dstmfmbuf, 0xaa, len * 2);
-	dstmfmoffset += FLOPPY_GAP_LEN;
-	drv->skipoffset = (FLOPPY_GAP_LEN * 8) / 3 * 2;
+	dstmfmoffset += gap_len;
+	drv->skipoffset = (gap_len * 8) / 3 * 2;
 	drv->tracklen = len * 2 * 8;
 
 	prevbit = 0;
@@ -1748,12 +1762,13 @@ static void decode_diskspare (drive *drv)
   int dstmfmoffset = 0;
   int size = 512 + 8;
   uae_u16 *dstmfmbuf = drv->bigmfmbuf;
-  int len = drv->num_secs * size + FLOPPY_GAP_LEN;
+  int gap_len = FLOPPY_GAP_LEN(drv->ddhd);
+  int len = drv->num_secs * size + gap_len;
 
   trackid *ti = drv->trackdata + tr;
   memset (dstmfmbuf, 0xaa, len * 2);
-  dstmfmoffset += FLOPPY_GAP_LEN;
-  drv->skipoffset = (FLOPPY_GAP_LEN * 8) / 3 * 2;
+  dstmfmoffset += gap_len;
+  drv->skipoffset = (gap_len * 8) / 3 * 2;
   drv->tracklen = len * 2 * 8;
 
   for (sec = 0; sec < drv->num_secs; sec++) {
@@ -1822,7 +1837,7 @@ static void drive_fill_bigbuf (drive * drv, int force)
 	int rev = -1;
 
 	if (!drv->diskfile || tr >= drv->num_tracks) {
-  	track_reset (drv);
+  	track_reset (drv, true);
   	return;
   }
   
@@ -1875,7 +1890,8 @@ static void drive_fill_bigbuf (drive * drv, int force)
 
 	} else if (ti->type == TRACK_NONE) {
 
-	;
+		// an unused track of an extended ADF: no data on it
+		track_reset (drv, false);
 
   } else {
 	  int i;
@@ -3928,7 +3944,7 @@ int DISK_examine_image (struct uae_prefs *p, int num, struct diskinfo *di, bool 
   uae_u32 dos, crc, crc2;
   int wasdelayed = drv->dskchange_time;
   int sectable[MAX_SECTORS];
-	int oldcyl, oldside;
+	int oldcyl, oldside, mfmpos, oldwp, oldwp2;
 	uae_u32 v = 0;
 
   ret = 0;
@@ -3936,6 +3952,9 @@ int DISK_examine_image (struct uae_prefs *p, int num, struct diskinfo *di, bool 
 	di->unreadable = true;
 	oldcyl = drv->cyl;
 	oldside = side;
+	oldwp2 = drv->forcedwrprot;
+	oldwp = drv->wrprot;
+	mfmpos = drv->mfmpos;
   drv->cyl = 0;
   side = 0;
 	if (!drive_insert (drv, p, num, p->floppyslots[num].df, true, true) || !drv->diskfile) {
@@ -3949,6 +3968,8 @@ int DISK_examine_image (struct uae_prefs *p, int num, struct diskinfo *di, bool 
 	di->hd = drv->ddhd == 2;
 	drv->cyl = oldcyl;
 	side = oldside;
+	drv->wrprot = oldwp;
+	drv->forcedwrprot = oldwp2;
   if (sectable[0] == 0 || sectable[1] == 0) {
     ret = 2;
 		goto end2;
@@ -4015,13 +4036,17 @@ end:
 		}
 	}
 end2:
-  drive_image_free (drv);
+	// The image stays in the drive, which may be the one the Amiga uses: load
+	// back the track it was on. Freeing the image here left the drive of an
+	// Info in the menu without its disk (read errors).
+	load_track (num, oldcyl, oldside, sectable);
   if (wasdelayed > 1) {
 	  drive_eject (drv);
 	  currprefs.floppyslots[num].df[0] = 0;
 	  drv->dskchange_time = wasdelayed;
 	  disk_insert (num, drv->newname);
   }
+	drv->mfmpos = mfmpos;
   return ret;
 }
 
