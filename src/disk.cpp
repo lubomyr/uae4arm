@@ -2431,6 +2431,9 @@ bool disk_creatediskfile (struct uae_prefs *p, const TCHAR *name, int type, driv
 	if (adftype == DRV_35_HD || hd > 0) {
 	  file_size *= 2;
 	  track_len *= 2;
+		// the root block names its bitmap from this: without it an HD disk
+		// pointed at block 881 of zeros, all of the disk in use
+		data_size *= 2;
 		ddhd = 2;
 		if (adftype == DRV_PC_525_40_80) {
 			file_size = 15 * 512 * 80 * 2;
@@ -2438,6 +2441,7 @@ bool disk_creatediskfile (struct uae_prefs *p, const TCHAR *name, int type, driv
 	} else if (adftype == DRV_PC_525_ONLY_40) {
     file_size /= 2;
     tracks /= 2;
+		data_size /= 2;
   }
 
 	if (copyfrom) {
