@@ -20,6 +20,9 @@
 #include "gui.h"
 #include "gui_handling.h"
 #include "GenericListModel.h"
+#ifdef ANDROIDSDL
+#include "androidsdl_event.h"
+#endif
 
 
 #define DIALOG_WIDTH 600
@@ -144,7 +147,14 @@ static void ShowDiskInfoLoop(void)
       //-------------------------------------------------
       // Send event to guichan/guisan-controls
       //-------------------------------------------------
+#ifdef ANDROIDSDL
+      // Touches come as joystick ball events: androidsdl_event() makes them
+      // mouse clicks in the menu. Without it the Ok button never got a click,
+      // and the dialog could not be closed.
+      androidsdl_event(event, gui_input);
+#else
       gui_input->pushInput(event);
+#endif
     }
 
     // Now we let the Gui object perform its logic.
