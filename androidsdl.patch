@@ -2508,7 +2508,7 @@ index 000000000..b4542c32d
 +	}
 +}
 diff --git a/project/java/MainActivity.java b/project/java/MainActivity.java
-index 69c7f86c2..446e6bb61 100644
+index 69c7f86c2..acbc582a9 100644
 --- a/project/java/MainActivity.java
 +++ b/project/java/MainActivity.java
 @@ -116,6 +116,7 @@ public class MainActivity extends Activity
@@ -2579,7 +2579,7 @@ index 69c7f86c2..446e6bb61 100644
  		if( downloader != null )
  		{
  			synchronized( downloader )
-@@ -693,6 +710,155 @@ public class MainActivity extends Activity
+@@ -693,6 +710,170 @@ public class MainActivity extends Activity
  		backInvokedCallback = null;
  	}
  
@@ -2676,10 +2676,25 @@ index 69c7f86c2..446e6bb61 100644
 +				browserWindows.remove(i);
 +		if( mGLView == null )
 +			return;
++		updateMouseCapture();
++	}
++
++	// What the app asked for with setMouseCaptured(): the emulation holds the mouse, the menu
++	// lets it go for Android to draw the pointer
++	boolean appMouseCaptured = true;
++
++	// The keyboard and the windows over the app let the mouse go while they are seen, for it
++	// to reach them; once they are gone it is held again only if the app wants it held - not
++	// in the menu, which would otherwise lose its pointer when the keyboard is hidden
++	void updateMouseCapture()
++	{
++		if( mGLView == null )
++			return;
 +		boolean shown = floatingWindowShown();
-+		mGLView.captureMouse(!shown);
++		boolean keyboard = keyboardWithoutTextInputShown || _screenKeyboard != null;
++		mGLView.captureMouse(appMouseCaptured && !shown && !keyboard);
 +		if( Globals.HideSystemMousePointer )
-+			setSystemMousePointerVisible(shown ? 1 : 0);
++			setSystemMousePointerVisible((shown || !appMouseCaptured) ? 1 : 0);
 +	}
 +
 +	// The keys go to the app again, not to a window over it that has them - its address field,
@@ -2735,7 +2750,7 @@ index 69c7f86c2..446e6bb61 100644
  	// Mirrors the KEYCODE_BACK branch of DemoGLSurfaceView.onKeyUp().
  	// The mouse button case is not handled here: a right click remapped to BACK
  	// still arrives as a key event, so onKeyUp() keeps taking care of it.
-@@ -777,24 +943,25 @@ public class MainActivity extends Activity
+@@ -777,24 +958,25 @@ public class MainActivity extends Activity
  							return;
  						class BuiltInKeyboardView extends KeyboardView
  						{
@@ -2773,7 +2788,7 @@ index 69c7f86c2..446e6bb61 100644
  							}
  							public boolean onKeyDown(int key, final KeyEvent event)
  							{
-@@ -806,13 +973,13 @@ public class MainActivity extends Activity
+@@ -806,13 +988,13 @@ public class MainActivity extends Activity
  							}
  							public void ChangeKeyboard()
  							{
@@ -2789,7 +2804,7 @@ index 69c7f86c2..446e6bb61 100644
  									{
  										k.on = true;
  										invalidateAllKeys();
-@@ -823,19 +990,66 @@ public class MainActivity extends Activity
+@@ -823,19 +1005,66 @@ public class MainActivity extends Activity
  						final BuiltInKeyboardView builtinKeyboard = new BuiltInKeyboardView(MainActivity.this, null);
  						builtinKeyboard.setAlpha(0.7f);
  						builtinKeyboard.ChangeKeyboard();
@@ -2857,7 +2872,7 @@ index 69c7f86c2..446e6bb61 100644
  								if (key > 100000)
  								{
  									key -= 100000;
-@@ -845,6 +1059,12 @@ public class MainActivity extends Activity
+@@ -845,6 +1074,12 @@ public class MainActivity extends Activity
  							}
  							public void onRelease(int key)
  							{
@@ -2870,7 +2885,7 @@ index 69c7f86c2..446e6bb61 100644
  								if (key == KeyEvent.KEYCODE_BACK)
  								{
  									builtinKeyboard.setOnKeyboardActionListener(null);
-@@ -853,8 +1073,8 @@ public class MainActivity extends Activity
+@@ -853,8 +1088,8 @@ public class MainActivity extends Activity
  								}
  								if (key == Keyboard.KEYCODE_SHIFT)
  								{
@@ -2881,7 +2896,7 @@ index 69c7f86c2..446e6bb61 100644
  										mGLView.onKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT));
  									else
  										mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
-@@ -863,56 +1083,48 @@ public class MainActivity extends Activity
+@@ -863,56 +1098,48 @@ public class MainActivity extends Activity
  								}
  								if (key == Keyboard.KEYCODE_ALT)
  								{
@@ -2957,7 +2972,7 @@ index 69c7f86c2..446e6bb61 100644
  							}
  							public void onText(CharSequence p1) {}
  							public void swipeLeft() {}
-@@ -941,6 +1153,7 @@ public class MainActivity extends Activity
+@@ -941,17 +1168,39 @@ public class MainActivity extends Activity
  						_videoLayout.removeView(_screenKeyboard);
  						_screenKeyboard = null;
  					}
@@ -2965,7 +2980,12 @@ index 69c7f86c2..446e6bb61 100644
  					getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
  					_inputManager.hideSoftInputFromWindow(mGLView.getWindowToken(), 0);
  					DimSystemStatusBar.dim(_videoLayout, getWindow());
-@@ -952,6 +1165,27 @@ public class MainActivity extends Activity
+ 					//DimSystemStatusBar.dim(mGLView, getWindow());
+-					mGLView.captureMouse(true);
++					updateMouseCapture();
+ 				}
+ 			});
+ 		}
  		mGLView.nativeScreenKeyboardShown( keyboardWithoutTextInputShown ? 1 : 0 );
  	}
  
@@ -2993,7 +3013,24 @@ index 69c7f86c2..446e6bb61 100644
  	public void showScreenKeyboard(final String oldText)
  	{
  		if(Globals.CompatibilityHacksTextInputEmulatesHwKeyboard)
-@@ -1590,6 +1824,21 @@ public class MainActivity extends Activity
+@@ -1062,7 +1311,6 @@ public class MainActivity extends Activity
+ 		if( keyboardWithoutTextInputShown )
+ 		{
+ 			showScreenKeyboardWithoutTextInputField(Globals.TextInputKeyboard);
+-			mGLView.captureMouse(true);
+ 		}
+ 
+ 		if(_screenKeyboard == null || ! (_screenKeyboard instanceof EditText))
+@@ -1080,7 +1328,7 @@ public class MainActivity extends Activity
+ 		_inputManager.hideSoftInputFromWindow(_screenKeyboard.getWindowToken(), 0);
+ 		_videoLayout.removeView(_screenKeyboard);
+ 		_screenKeyboard = null;
+-		mGLView.captureMouse(true);
++		updateMouseCapture();
+ 		DimSystemStatusBar.dim(_videoLayout, getWindow());
+ 
+ 		_videoLayout.postDelayed( new Runnable()
+@@ -1590,6 +1838,21 @@ public class MainActivity extends Activity
  		}
  	}
  
@@ -3006,8 +3043,8 @@ index 69c7f86c2..446e6bb61 100644
 +		{
 +			public void run()
 +			{
-+				if (mGLView != null)
-+					mGLView.captureMouse(captured != 0);
++				appMouseCaptured = (captured != 0);
++				updateMouseCapture();
 +			}
 +		});
 +	}
@@ -3015,7 +3052,7 @@ index 69c7f86c2..446e6bb61 100644
  	public void setSystemMousePointerVisible(int visible)
  	{
  		if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N)
-@@ -1616,6 +1865,10 @@ public class MainActivity extends Activity
+@@ -1616,6 +1879,10 @@ public class MainActivity extends Activity
  	public View _screenKeyboard = null;
  	private String _screenKeyboardHintMessage = null;
  	static boolean keyboardWithoutTextInputShown = false;
