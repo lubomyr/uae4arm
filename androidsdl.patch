@@ -2508,7 +2508,7 @@ index 000000000..b4542c32d
 +	}
 +}
 diff --git a/project/java/MainActivity.java b/project/java/MainActivity.java
-index 69c7f86c2..3abe5be37 100644
+index 69c7f86c2..446e6bb61 100644
 --- a/project/java/MainActivity.java
 +++ b/project/java/MainActivity.java
 @@ -116,6 +116,7 @@ public class MainActivity extends Activity
@@ -2735,7 +2735,7 @@ index 69c7f86c2..3abe5be37 100644
  	// Mirrors the KEYCODE_BACK branch of DemoGLSurfaceView.onKeyUp().
  	// The mouse button case is not handled here: a right click remapped to BACK
  	// still arrives as a key event, so onKeyUp() keeps taking care of it.
-@@ -777,21 +943,24 @@ public class MainActivity extends Activity
+@@ -777,24 +943,25 @@ public class MainActivity extends Activity
  							return;
  						class BuiltInKeyboardView extends KeyboardView
  						{
@@ -2754,19 +2754,26 @@ index 69c7f86c2..3abe5be37 100644
  							{
 -								if( ev.getY() < getTop() )
 -									return false;
+-								if( ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_MOVE )
+-								{
+-									// Convert pointer coords, this will lose multitiouch data, however KeyboardView does not support multitouch anyway
+-									MotionEvent converted = MotionEvent.obtain(ev.getDownTime(), ev.getEventTime(), ev.getAction(), ev.getX(), ev.getY() - (float)getTop(), ev.getMetaState());
+-									return super.dispatchTouchEvent(converted);
+-								}
+-								return false;
 +								// A touch dispatched to this view has its coordinates in this view
 +								// already. Taking getTop() off once more sent the rows below
 +								// getTop() to the rows getTop() above them, and the rows above it
 +								// only worked because they fell through to DemoGLSurfaceView.
- 								if( ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_MOVE )
- 								{
- 									// Convert pointer coords, this will lose multitiouch data, however KeyboardView does not support multitouch anyway
--									MotionEvent converted = MotionEvent.obtain(ev.getDownTime(), ev.getEventTime(), ev.getAction(), ev.getX(), ev.getY() - (float)getTop(), ev.getMetaState());
-+									MotionEvent converted = MotionEvent.obtain(ev.getDownTime(), ev.getEventTime(), ev.getAction(), ev.getX(), ev.getY(), ev.getMetaState());
- 									return super.dispatchTouchEvent(converted);
- 								}
- 								return false;
-@@ -806,13 +975,13 @@ public class MainActivity extends Activity
++								// Pass every action through: KeyboardView handles a second finger
++								// itself (releases the first key, then presses the one left down).
++								// Dropping ACTION_POINTER_DOWN/UP made it see a slide from the first
++								// key to the second one, so typing with two fingers left a key held.
++								return super.dispatchTouchEvent(ev);
+ 							}
+ 							public boolean onKeyDown(int key, final KeyEvent event)
+ 							{
+@@ -806,13 +973,13 @@ public class MainActivity extends Activity
  							}
  							public void ChangeKeyboard()
  							{
@@ -2782,7 +2789,7 @@ index 69c7f86c2..3abe5be37 100644
  									{
  										k.on = true;
  										invalidateAllKeys();
-@@ -823,13 +992,20 @@ public class MainActivity extends Activity
+@@ -823,19 +990,66 @@ public class MainActivity extends Activity
  						final BuiltInKeyboardView builtinKeyboard = new BuiltInKeyboardView(MainActivity.this, null);
  						builtinKeyboard.setAlpha(0.7f);
  						builtinKeyboard.ChangeKeyboard();
@@ -2795,8 +2802,47 @@ index 69c7f86c2..3abe5be37 100644
 +						};
  						builtinKeyboard.setOnKeyboardActionListener(new KeyboardView.OnKeyboardActionListener()
  						{
++							// The key onPress() sent down, as it came (with the 100000 offset
++							// for shifted keys), or -1. KeyboardView calls onRelease() with the
++							// key under the finger at the end, which is another key when the
++							// finger slid off: that one was released instead of this one, and
++							// the Amiga repeated this one until another key was pressed.
++							int pressedKey = -1;
++
++							void releaseKey(int key)
++							{
++								boolean shifted = false;
++								if (key > 100000)
++								{
++									key -= 100000;
++									shifted = true;
++								}
++
++								mGLView.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
++
++								if (shifted)
++								{
++									mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
++									builtinKeyboardStickyKeys.remove(KeyEvent.KEYCODE_SHIFT_LEFT);
++									for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
++									{
++										if (k.sticky && k.codes[0] == KeyEvent.KEYCODE_SHIFT_LEFT && k.on)
++										{
++											k.on = false;
++											builtinKeyboard.invalidateAllKeys();
++										}
++									}
++								}
++							}
++
  							public void onPress(int key)
  							{
++								if (pressedKey >= 0)
++								{
++									// No onRelease() came for the key before
++									releaseKey(pressedKey);
++									pressedKey = -1;
++								}
  								if (key == KeyEvent.KEYCODE_BACK)
  									return;
 -								if (key < 0)
@@ -2804,7 +2850,27 @@ index 69c7f86c2..3abe5be37 100644
  									return;
  								for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
  								{
-@@ -853,8 +1029,8 @@ public class MainActivity extends Activity
+ 									if (k.sticky && key == k.codes[0])
+ 										return;
+ 								}
++								pressedKey = key;
+ 								if (key > 100000)
+ 								{
+ 									key -= 100000;
+@@ -845,6 +1059,12 @@ public class MainActivity extends Activity
+ 							}
+ 							public void onRelease(int key)
+ 							{
++								// Release the key that went down, whatever key this is
++								final int pressed = pressedKey;
++								pressedKey = -1;
++								if (pressed >= 0 && pressed != key)
++									releaseKey(pressed);
++
+ 								if (key == KeyEvent.KEYCODE_BACK)
+ 								{
+ 									builtinKeyboard.setOnKeyboardActionListener(null);
+@@ -853,8 +1073,8 @@ public class MainActivity extends Activity
  								}
  								if (key == Keyboard.KEYCODE_SHIFT)
  								{
@@ -2815,7 +2881,7 @@ index 69c7f86c2..3abe5be37 100644
  										mGLView.onKeyDown(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT));
  									else
  										mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
-@@ -863,28 +1039,38 @@ public class MainActivity extends Activity
+@@ -863,56 +1083,48 @@ public class MainActivity extends Activity
  								}
  								if (key == Keyboard.KEYCODE_ALT)
  								{
@@ -2859,16 +2925,39 @@ index 69c7f86c2..3abe5be37 100644
  											mGLView.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
  										}
  										return;
-@@ -903,7 +1089,7 @@ public class MainActivity extends Activity
- 								if (shifted)
- 								{
- 									mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
+ 									}
+ 								}
+ 
+-								boolean shifted = false;
+-								if (key > 100000)
+-								{
+-									key -= 100000;
+-									shifted = true;
+-								}
+-
+-								mGLView.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
+-
+-								if (shifted)
+-								{
+-									mGLView.onKeyUp(KeyEvent.KEYCODE_SHIFT_LEFT, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT));
 -									builtinKeyboard.stickyKeys.remove(KeyEvent.KEYCODE_SHIFT_LEFT);
-+									builtinKeyboardStickyKeys.remove(KeyEvent.KEYCODE_SHIFT_LEFT);
- 									for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
- 									{
- 										if (k.sticky && k.codes[0] == KeyEvent.KEYCODE_SHIFT_LEFT && k.on)
-@@ -941,6 +1127,7 @@ public class MainActivity extends Activity
+-									for (Keyboard.Key k: builtinKeyboard.getKeyboard().getKeys())
+-									{
+-										if (k.sticky && k.codes[0] == KeyEvent.KEYCODE_SHIFT_LEFT && k.on)
+-										{
+-											k.on = false;
+-											builtinKeyboard.invalidateAllKeys();
+-										}
+-									}
+-								}
++								// A key that did not go down here (the finger slid onto it) is not
++								// released either
++								if (pressed == key)
++									releaseKey(key);
+ 							}
+ 							public void onText(CharSequence p1) {}
+ 							public void swipeLeft() {}
+@@ -941,6 +1153,7 @@ public class MainActivity extends Activity
  						_videoLayout.removeView(_screenKeyboard);
  						_screenKeyboard = null;
  					}
@@ -2876,7 +2965,7 @@ index 69c7f86c2..3abe5be37 100644
  					getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
  					_inputManager.hideSoftInputFromWindow(mGLView.getWindowToken(), 0);
  					DimSystemStatusBar.dim(_videoLayout, getWindow());
-@@ -952,6 +1139,27 @@ public class MainActivity extends Activity
+@@ -952,6 +1165,27 @@ public class MainActivity extends Activity
  		mGLView.nativeScreenKeyboardShown( keyboardWithoutTextInputShown ? 1 : 0 );
  	}
  
@@ -2904,7 +2993,7 @@ index 69c7f86c2..3abe5be37 100644
  	public void showScreenKeyboard(final String oldText)
  	{
  		if(Globals.CompatibilityHacksTextInputEmulatesHwKeyboard)
-@@ -1590,6 +1798,21 @@ public class MainActivity extends Activity
+@@ -1590,6 +1824,21 @@ public class MainActivity extends Activity
  		}
  	}
  
@@ -2926,7 +3015,7 @@ index 69c7f86c2..3abe5be37 100644
  	public void setSystemMousePointerVisible(int visible)
  	{
  		if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N)
-@@ -1616,6 +1839,10 @@ public class MainActivity extends Activity
+@@ -1616,6 +1865,10 @@ public class MainActivity extends Activity
  	public View _screenKeyboard = null;
  	private String _screenKeyboardHintMessage = null;
  	static boolean keyboardWithoutTextInputShown = false;
