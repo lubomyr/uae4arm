@@ -12965,6 +12965,7 @@ uae_u32 REGPARAM2 op_4c40_0_comp_ff(uae_u32 opcode)
 	uae_u32 dstreg = opcode & 7;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13002,6 +13003,7 @@ uae_u32 REGPARAM2 op_4c50_0_comp_ff(uae_u32 opcode)
 	uae_u32 dstreg = opcode & 7;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13041,6 +13043,7 @@ uae_u32 REGPARAM2 op_4c58_0_comp_ff(uae_u32 opcode)
 	uae_u32 dstreg = opcode & 7;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13081,6 +13084,7 @@ uae_u32 REGPARAM2 op_4c60_0_comp_ff(uae_u32 opcode)
 	uae_u32 dstreg = opcode & 7;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13121,6 +13125,7 @@ uae_u32 REGPARAM2 op_4c68_0_comp_ff(uae_u32 opcode)
 	uae_u32 dstreg = opcode & 7;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13161,6 +13166,7 @@ uae_u32 REGPARAM2 op_4c70_0_comp_ff(uae_u32 opcode)
 	uae_u32 dstreg = opcode & 7;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13200,6 +13206,7 @@ uae_u32 REGPARAM2 op_4c78_0_comp_ff(uae_u32 opcode)
 #else
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13239,6 +13246,7 @@ uae_u32 REGPARAM2 op_4c79_0_comp_ff(uae_u32 opcode)
 #else
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13279,6 +13287,7 @@ uae_u32 REGPARAM2 op_4c7a_0_comp_ff(uae_u32 opcode)
 	uae_s32 dstreg = 2;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13321,6 +13330,7 @@ uae_u32 REGPARAM2 op_4c7b_0_comp_ff(uae_u32 opcode)
 	uae_s32 dstreg = 3;
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;
@@ -13364,6 +13374,7 @@ uae_u32 REGPARAM2 op_4c7c_0_comp_ff(uae_u32 opcode)
 #else
 	uae_u32 m68k_pc_offset_thisinst=m68k_pc_offset;
 	m68k_pc_offset+=2;
+	 save_flags();
 	 dont_care_flags();
 	 uae_u16 extra=comp_get_iword((m68k_pc_offset+=2)-2);
 	 int r2=(extra>>12)&7;

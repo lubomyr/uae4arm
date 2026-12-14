@@ -417,24 +417,25 @@ STATIC_INLINE void compemu_raw_jcc_l_oponly(int cc)
   // emit of target into last branch will be done by caller
 }
 
-STATIC_INLINE void compemu_raw_handle_except(IM32 cycles)
+/* Compiled instruction that may raise an exception: branch taken (to be
+ * patched to the next instruction) when regs.jit_exception is clear. The
+ * host flags are clobbered. */
+STATIC_INLINE uae_u32* compemu_raw_branch_no_except(void)
 {
-	uae_u32* branchadd;	
-
-  clobber_flags();
-
   uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
   LDR_wXi(REG_WORK1, R_REGSTRUCT, idx);
-	branchadd = (uae_u32*)get_target();
-  CBZ_wi(REG_WORK1, 0);  // no exception, jump to next instruction
-	
+	uae_u32* branchadd = (uae_u32*)get_target();
+  CBZ_wi(REG_WORK1, 0);  // no exception: patched to the next instruction
+  return branchadd;
+}
+
+/* Leave the block for execute_exception(cycles). */
+STATIC_INLINE void compemu_raw_jmp_except(IM32 cycles)
+{
   LOAD_U32(REG_PAR1, cycles);
-  uae_u32* branchadd2 = (uae_u32*)get_target();
-  B_i(0); // <exec_nostats>
-  write_jmp_target(branchadd2, (uintptr)popall_execute_exception);
-	
-	// Write target of next instruction
-	write_jmp_target(branchadd, (uintptr)get_target());
+  uae_u32* branchadd = (uae_u32*)get_target();
+  B_i(0); // <execute_exception>
+  write_jmp_target(branchadd, (uintptr)popall_execute_exception);
 }
 
 LOWFUNC(NONE,WRITE,1,compemu_raw_execute_normal,(MEMR s))

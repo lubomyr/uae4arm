@@ -1374,6 +1374,42 @@ static void flush(int save_regs)
   }
 }
 
+/* After a compiled instruction that may raise an exception (DIV by zero,
+ * CHK, TRAPcc, ...): if regs.jit_exception is set, leave for
+ * execute_exception(). Exception_cpu() reads the 68k state from regs: the
+ * PC (regs.pc_p), the address of the instruction (regs.instruction_pc, the
+ * format $2 frame's instruction address) and the registers. Compiled code
+ * holds those in host registers and in m68k_pc_offset, so write them back
+ * on the exception path first: without that the frame carried the PC of an
+ * earlier instruction and a stale instruction address, and register values
+ * the block had changed were lost. The normal path continues with the
+ * allocator state from before the write-back.
+ * Ported from Amiberry 0e94ef451 ("ARM64 compiled exceptions write back the
+ * 68k state first"), 2026-11-15. */
+static void compemu_handle_except_sync(uae_u32 cycles, uae_u32 insn_pc)
+{
+  clobber_flags();
+  uae_u32* branch_none = compemu_raw_branch_no_except();
+
+  bigstate saved = live;
+  const uae_u32 saved_pc_offset = m68k_pc_offset;
+  uae_u8* const saved_comp_pc_p = comp_pc_p;
+  const bool saved_carry_inverted = flags_carry_inverted;
+
+  flush(1);                               // registers, flags, PC_P = next instruction
+  if (isconst(PC_P))
+    compemu_raw_set_pc_i(live.state[PC_P].val);
+  compemu_raw_mov_l_mi((uintptr)&regs.instruction_pc, insn_pc);
+  compemu_raw_jmp_except(cycles);
+
+  live = saved;
+  m68k_pc_offset = saved_pc_offset;
+  comp_pc_p = saved_comp_pc_p;
+  flags_carry_inverted = saved_carry_inverted;
+
+  write_jmp_target(branch_none, (uintptr)get_target());
+}
+
 int alloc_scratch(void)
 {
 	for(int i = 0; i < SCRATCH_REGS; ++i) {
@@ -2375,9 +2411,10 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
           }
         } else if(may_raise_exception) {
 #if defined(CPU_arm) && !defined(ARMV6T2) && !defined(CPU_AARCH64)
-          data_check_end(8, 64);
+          data_check_end(8, 256);
 #endif
-          compemu_raw_handle_except(scaled_cycles(totcycles));
+          compemu_handle_except_sync(scaled_cycles(totcycles),
+            start_pc + (uae_u32)((uae_u8*)pc_hist[i].location - start_pc_p));
           may_raise_exception = false;
         }
       }

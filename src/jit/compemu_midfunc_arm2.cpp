@@ -3218,43 +3218,120 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 }
 MENDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 
+/* DIVL with a 32-bit dividend: DIVU.L/DIVS.L <ea>,Dq and DIVUL.L/DIVSL.L
+ * <ea>,Dr:Dq. Division by zero signals exception 5, and DIVS.L $80000000 / -1
+ * overflows; in both cases Dq and Dr are unchanged, so rem is taken
+ * read-modify-write (a writereg() left its old value unloaded and the
+ * skipped paths stored garbage in Dr).
+ * Flags as the interpreter:
+ * - result: N and Z from the quotient, V and C clear;
+ * - overflow (divsl_overflow()): V set, C clear, N = 1 and Z = 0 on the
+ *   68020/030, N and Z undefined on the 68040/060 (kept, as the interpreter);
+ * - division by zero (divsl_divbyzero()/divul_divbyzero()): 68040/060 C
+ *   clear, N/Z/V unchanged; 68020/030 DIVS.L Z set, N clear, V unchanged,
+ *   DIVU.L V set and N/Z from the dividend.
+ * The flags kept on the 68040/060 come from FLAGTMP (oldflags, gencomp puts
+ * them there with save_flags()): the host flags no longer hold them. */
+static void emit_divl32(int d, int s1, int rem, bool flags, bool issigned, int oldflags)
+{
+  TST_rr(s1, s1);
+  uae_u32 *branch_div0 = (uae_u32 *)get_target();
+  BEQ_i(0);                               // -> division by zero
+
+  uae_u32 *branch_ovf = NULL;
+  if (issigned) {
+    CMN_ri(s1, 1);                        // divisor -1?
+    CC_CMP_ri(NATIVE_CC_EQ, d, 0x80000000);
+    branch_ovf = (uae_u32 *)get_target();
+    BEQ_i(0);                             // -> overflow
+  }
+
+#ifdef ARM_HAS_DIV
+  if (issigned)
+    SDIV_rrr(REG_WORK1, d, s1);
+  else
+    UDIV_rrr(REG_WORK1, d, s1);
+#else
+  VMOVi_from_ARM_dr(SCRATCH_F64_1, d, 0);
+  VMOVi_from_ARM_dr(SCRATCH_F64_2, s1, 0);
+  if (issigned) {
+    VCVTIto64_ds(SCRATCH_F64_1, SCRATCH_F32_1);
+    VCVTIto64_ds(SCRATCH_F64_2, SCRATCH_F32_2);
+    VDIV64_ddd(SCRATCH_F64_3, SCRATCH_F64_1, SCRATCH_F64_2);
+    VCVT64toI_sd(SCRATCH_F32_1, SCRATCH_F64_3);
+  } else {
+    VCVTIuto64_ds(SCRATCH_F64_1, SCRATCH_F32_1);
+    VCVTIuto64_ds(SCRATCH_F64_2, SCRATCH_F32_2);
+    VDIV64_ddd(SCRATCH_F64_3, SCRATCH_F64_1, SCRATCH_F64_2);
+    VCVT64toIu_sd(SCRATCH_F32_1, SCRATCH_F64_3);
+  }
+  VMOVi_to_ARM_rd(REG_WORK1, SCRATCH_F64_1, 0);
+#endif
+
+  // remainder
+  MUL_rrr(REG_WORK2, s1, REG_WORK1);
+  SUB_rrr(rem, d, REG_WORK2);
+  if (issigned) {
+    EORS_rrr(REG_WORK3, rem, d);	// If sign of remainder and first operand differs, change sign of remainder
+    CC_RSB_rri(NATIVE_CC_MI, rem, rem, 0);
+  }
+  MOV_rr(d, REG_WORK1);
+
+  if (flags) {
+    TST_rr(d, d);
+    MRS_CPSR(REG_WORK2);
+    BIC_rri(REG_WORK2, REG_WORK2, ARM_C_FLAG | ARM_V_FLAG);
+    MSR_CPSRf_r(REG_WORK2);
+  }
+  uae_u32 *branch_end1 = (uae_u32 *)get_target();
+  B_i(0);
+
+  uae_u32 *branch_end2 = NULL;
+  if (issigned) {
+    write_jmp_target(branch_ovf, (uintptr)get_target());
+    if (flags) {
+      if (currprefs.cpu_model >= 68040) {
+        BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
+        ORR_rri(REG_WORK1, REG_WORK1, ARM_V_FLAG);
+      } else
+        MOV_ri(REG_WORK1, ARM_N_FLAG | ARM_V_FLAG);
+      MSR_CPSRf_r(REG_WORK1);
+    }
+    branch_end2 = (uae_u32 *)get_target();
+    B_i(0);
+  }
+
+  write_jmp_target(branch_div0, (uintptr)get_target());
+  if (flags) {
+    if (currprefs.cpu_model >= 68040) {
+      BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
+    } else if (issigned) {
+      AND_rri(REG_WORK1, oldflags, ARM_V_FLAG);
+      ORR_rri(REG_WORK1, REG_WORK1, ARM_Z_FLAG);
+    } else {
+      MOV_ri(REG_WORK1, ARM_V_FLAG);
+      TST_rr(d, d);
+      CC_MOV_ri(NATIVE_CC_MI, REG_WORK1, ARM_N_FLAG | ARM_V_FLAG);
+      CC_MOV_ri(NATIVE_CC_EQ, REG_WORK1, ARM_Z_FLAG | ARM_V_FLAG);
+    }
+    MSR_CPSRf_r(REG_WORK1);
+  }
+  // Signal exception 5
+  MOV_ri(REG_WORK1, 5);
+  uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
+  STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
+
+  write_jmp_target(branch_end1, (uintptr)get_target());
+  if (branch_end2)
+    write_jmp_target(branch_end2, (uintptr)get_target());
+}
+
 MIDFUNC(3,jnf_DIVLU32,(RW4 d, RR4 s1, W4 rem))
 {
   s1 = readreg(s1);
   d = rmw(d);
-  rem = writereg(rem);
-
-  TST_rr(s1, s1);
-  BNE_i(2);     // src is not 0
-
-  // Signal exception 5
-	MOV_ri(REG_WORK1, 5);
-  uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
-  STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
-	uae_u32* branchadd = (uae_u32*)get_target();
-	B_i(0);        // end_of_op
-
-	// src is not 0  
-#ifdef ARM_HAS_DIV
-	UDIV_rrr(REG_WORK1, d, s1);
-#else
-	VMOVi_from_ARM_dr(SCRATCH_F64_1, d, 0);
-	VMOVi_from_ARM_dr(SCRATCH_F64_2, s1, 0);
-	VCVTIuto64_ds(SCRATCH_F64_1, SCRATCH_F32_1);
-	VCVTIuto64_ds(SCRATCH_F64_2, SCRATCH_F32_2);
-	VDIV64_ddd(SCRATCH_F64_3, SCRATCH_F64_1, SCRATCH_F64_2);
-	VCVT64toIu_sd(SCRATCH_F32_1, SCRATCH_F64_3);
-	VMOVi_to_ARM_rd(REG_WORK1, SCRATCH_F64_1, 0);
-#endif
-
-  // Here we have to calc remainder
-  MUL_rrr(REG_WORK2, s1, REG_WORK1);
-  SUB_rrr(rem, d, REG_WORK2);
-  MOV_rr(d, REG_WORK1);
-
-// end_of_op
-	write_jmp_target(branchadd, (uintptr)get_target());
-
+  rem = rmw(rem);     // unchanged on division by zero: load it
+  emit_divl32(d, s1, rem, false, false, -1);
   unlock2(rem);
   unlock2(d);
   unlock2(s1);
@@ -3265,48 +3342,13 @@ MIDFUNC(3,jff_DIVLU32,(RW4 d, RR4 s1, W4 rem))
 {
   s1 = readreg(s1);
   d = rmw(d);
-  rem = writereg(rem);
-
-  TST_rr(s1, s1);
-  BNE_i(4);     // src is not 0
-
-  // Signal exception 5
-	MOV_ri(REG_WORK1, 5);
-  uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
-  STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
-  
-  // simplified flag handling for div0: set Z and V (for signed DIV: Z only)
-  MOV_ri(REG_WORK1, ARM_Z_FLAG);
-  MSR_CPSRf_r(REG_WORK1);
-	uae_u32* branchadd = (uae_u32*)get_target();
-	B_i(0);        // end_of_op
-
-	// src is not 0  
-#ifdef ARM_HAS_DIV
-	UDIV_rrr(REG_WORK1, d, s1);
-#else
-	VMOVi_from_ARM_dr(SCRATCH_F64_1, d, 0);
-	VMOVi_from_ARM_dr(SCRATCH_F64_2, s1, 0);
-	VCVTIuto64_ds(SCRATCH_F64_1, SCRATCH_F32_1);
-	VCVTIuto64_ds(SCRATCH_F64_2, SCRATCH_F32_2);
-	VDIV64_ddd(SCRATCH_F64_3, SCRATCH_F64_1, SCRATCH_F64_2);
-	VCVT64toIu_sd(SCRATCH_F32_1, SCRATCH_F64_3);
-	VMOVi_to_ARM_rd(REG_WORK1, SCRATCH_F64_1, 0);
-#endif
-
-  // Here we have to calc flags and remainder
-  TST_rr(REG_WORK1, REG_WORK1);
-	MRS_CPSR(REG_WORK2);
-	BIC_rri(REG_WORK2, REG_WORK2, ARM_C_FLAG | ARM_V_FLAG);
-	MSR_CPSRf_r(REG_WORK2);
-  
-  MUL_rrr(REG_WORK2, s1, REG_WORK1);
-  SUB_rrr(rem, d, REG_WORK2);
-  MOV_rr(d, REG_WORK1);
-
-  // end_of_op
-	write_jmp_target(branchadd, (uintptr)get_target());
-	
+  rem = rmw(rem);
+  int oldflags = -1;
+  if (currprefs.cpu_model >= 68040)
+    oldflags = readreg(FLAGTMP);    // before any branch: loaded on every path
+  emit_divl32(d, s1, rem, true, false, oldflags);
+  if (oldflags >= 0)
+    unlock2(oldflags);
   flags_carry_inverted = false;
   unlock2(rem);
   unlock2(d);
@@ -3318,42 +3360,8 @@ MIDFUNC(3,jnf_DIVLS32,(RW4 d, RR4 s1, W4 rem))
 {
   s1 = readreg(s1);
   d = rmw(d);
-  rem = writereg(rem);
-
-  TST_rr(s1, s1);
-  BNE_i(2);     // src is not 0
-
-  // Signal exception 5
-	MOV_ri(REG_WORK1, 5);
-  uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
-  STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
-	uae_u32* branchadd = (uae_u32*)get_target();
-	B_i(0);        // end_of_op
-
-	// src is not 0  
-#ifdef ARM_HAS_DIV
-	SDIV_rrr(REG_WORK1, d, s1);
-#else
-	VMOVi_from_ARM_dr(SCRATCH_F64_1, d, 0);
-	VMOVi_from_ARM_dr(SCRATCH_F64_2, s1, 0);
-	VCVTIto64_ds(SCRATCH_F64_1, SCRATCH_F32_1);
-	VCVTIto64_ds(SCRATCH_F64_2, SCRATCH_F32_2);
-	VDIV64_ddd(SCRATCH_F64_3, SCRATCH_F64_1, SCRATCH_F64_2);
-	VCVT64toI_sd(SCRATCH_F32_1, SCRATCH_F64_3);
-	VMOVi_to_ARM_rd(REG_WORK1, SCRATCH_F64_1, 0);
-#endif
-
-  // Here we have to calc remainder
-  MUL_rrr(REG_WORK2, s1, REG_WORK1);
-  SUB_rrr(rem, d, REG_WORK2);
-
-	EORS_rrr(REG_WORK3, rem, d);	// If sign of remainder and first operand differs, change sign of remainder
-	CC_RSB_rri(NATIVE_CC_MI, rem, rem, 0);
-  MOV_rr(d, REG_WORK1);
-
-  // end_of_op
-	write_jmp_target(branchadd, (uintptr)get_target());
-	
+  rem = rmw(rem);
+  emit_divl32(d, s1, rem, false, true, -1);
   unlock2(rem);
   unlock2(d);
   unlock2(s1);
@@ -3364,42 +3372,12 @@ MIDFUNC(3,jff_DIVLS32,(RW4 d, RR4 s1, W4 rem))
 {
   s1 = readreg(s1);
   d = rmw(d);
-  rem = writereg(rem);
-
-  TST_rr(s1, s1);
-  BNE_i(2);     // src is not 0
-
-  // Signal exception 5
-	MOV_ri(REG_WORK1, 5);
-  uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
-  STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
-	uae_u32* branchadd = (uae_u32*)get_target();
-	B_i(0);        // end_of_op
-
-	// src is not 0  
-#ifdef ARM_HAS_DIV
-	SDIV_rrr(REG_WORK1, d, s1);
-#else
-	VMOVi_from_ARM_dr(SCRATCH_F64_1, d, 0);
-	VMOVi_from_ARM_dr(SCRATCH_F64_2, s1, 0);
-	VCVTIto64_ds(SCRATCH_F64_1, SCRATCH_F32_1);
-	VCVTIto64_ds(SCRATCH_F64_2, SCRATCH_F32_2);
-	VDIV64_ddd(SCRATCH_F64_3, SCRATCH_F64_1, SCRATCH_F64_2);
-	VCVT64toI_sd(SCRATCH_F32_1, SCRATCH_F64_3);
-	VMOVi_to_ARM_rd(REG_WORK1, SCRATCH_F64_1, 0);
-#endif
-
-  // Here we have to calc remainder
-  MUL_rrr(REG_WORK2, s1, REG_WORK1);
-  SUB_rrr(rem, d, REG_WORK2);
-
-	EORS_rrr(REG_WORK3, rem, d);	// If sign of remainder and first operand differs, change sign of remainder
-	CC_RSB_rri(NATIVE_CC_MI, rem, rem, 0);
-  MOV_rr(d, REG_WORK1);
-
-  // end_of_op
-	write_jmp_target(branchadd, (uintptr)get_target());
-	
+  rem = rmw(rem);
+  int oldflags = -1;
+  oldflags = readreg(FLAGTMP);        // before any branch: loaded on every path
+  emit_divl32(d, s1, rem, true, true, oldflags);
+  if (oldflags >= 0)
+    unlock2(oldflags);
   flags_carry_inverted = false;
   unlock2(rem);
   unlock2(d);
@@ -5370,6 +5348,10 @@ MIDFUNC(1,jff_NEGX_b,(RW1 d))
 
 	SIGNED8_REG_2_REG(REG_WORK1, d);
 	RSCS_rri(REG_WORK1, REG_WORK1, 0);
+	// The 32-bit RSCS of the sign-extended operand gives the right C, X
+	// and Z, but its N and V are those of a 32-bit result: 0 - $80 is
+	// +$80 there, N and V clear. 68k: N = Rm, V = Dm & Rm (bit 7).
+	AND_rrr(REG_WORK3, d, REG_WORK1);
 #ifdef ARMV6T2
   BFI_rrii(d, REG_WORK1, 0, 7);
 #else
@@ -5380,6 +5362,11 @@ MIDFUNC(1,jff_NEGX_b,(RW1 d))
 
 	MRS_CPSR(REG_WORK1);
 	EOR_rri(REG_WORK1, REG_WORK1, ARM_C_FLAG);
+	BIC_rri(REG_WORK1, REG_WORK1, ARM_N_FLAG | ARM_V_FLAG);
+	AND_rri(REG_WORK3, REG_WORK3, 0x80);
+	ORR_rrrLSLi(REG_WORK1, REG_WORK1, REG_WORK3, 21);  // V
+	AND_rri(REG_WORK3, d, 0x80);
+	ORR_rrrLSLi(REG_WORK1, REG_WORK1, REG_WORK3, 24);  // N
 	AND_rrr(REG_WORK1, REG_WORK1, REG_WORK2);
 	MSR_CPSRf_r(REG_WORK1);
   flags_carry_inverted = false;
@@ -5410,10 +5397,17 @@ MIDFUNC(1,jff_NEGX_w,(RW2 d))
 
 	SIGNED16_REG_2_REG(REG_WORK1, d);
 	RSCS_rri(REG_WORK1, REG_WORK1, 0);
+	// N and V of the word result (bit 15), see jff_NEGX_b.
+	AND_rrr(REG_WORK3, d, REG_WORK1);
   PKHTB_rrr(d, d, REG_WORK1);
 
 	MRS_CPSR(REG_WORK1);
 	EOR_rri(REG_WORK1, REG_WORK1, ARM_C_FLAG);
+	BIC_rri(REG_WORK1, REG_WORK1, ARM_N_FLAG | ARM_V_FLAG);
+	AND_rri(REG_WORK3, REG_WORK3, 0x8000);
+	ORR_rrrLSLi(REG_WORK1, REG_WORK1, REG_WORK3, 13);  // V
+	AND_rri(REG_WORK3, d, 0x8000);
+	ORR_rrrLSLi(REG_WORK1, REG_WORK1, REG_WORK3, 16);  // N
 	AND_rrr(REG_WORK1, REG_WORK1, REG_WORK2);
 	MSR_CPSRf_r(REG_WORK1);
   flags_carry_inverted = false;

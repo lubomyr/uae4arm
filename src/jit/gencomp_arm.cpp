@@ -1608,6 +1608,10 @@ static void gen_divs(uae_u32 opcode, struct instr *curi, char* ssize) {
 static void gen_divl(uae_u32 opcode, struct instr *curi, char* ssize) {
 	(void) opcode;
 	(void) ssize;
+	/* On the 68040/060 division by zero and overflow keep some flags, which
+	   jff_DIVL[SU]32 read back from FLAGTMP, as jff_DIVU does. */
+	if (!noflags)
+		comprintf("\t save_flags();\n");
   comprintf("\t dont_care_flags();\n");
 	comprintf("\t uae_u16 extra=%s;\n", gen_nextiword());
   comprintf("\t int r2=(extra>>12)&7;\n");
