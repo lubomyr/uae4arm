@@ -1237,7 +1237,7 @@ index 000000000..2a0c165c7
 +	}
 +}
 diff --git a/project/java/GLSurfaceView_SDL.java b/project/java/GLSurfaceView_SDL.java
-index 022b96f02..3877b335a 100644
+index 022b96f02..80afb6334 100644
 --- a/project/java/GLSurfaceView_SDL.java
 +++ b/project/java/GLSurfaceView_SDL.java
 @@ -452,7 +452,9 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
@@ -1251,6 +1251,37 @@ index 022b96f02..3877b335a 100644
  	}
  
  	// ----------------------------------------------------------------------
+@@ -1070,7 +1072,13 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
+ 				int w, h;
+ 				boolean changed = false;
+ 				synchronized (this) {
+-					if (mPaused) {
++					// The surface may also go while no frame comes during the pause:
++					// then the EGL surface still belongs to the old window, every
++					// frame goes to a buffer Android has thrown away and the screen
++					// stays black after coming back. Start over on the new surface.
++					boolean surfaceLost = mSurfaceLost && !mNeedStart;
++					mSurfaceLost = false;
++					if (mPaused || surfaceLost) {
+ 						mRenderer.onSurfaceDestroyed();
+ 						mEglHelper.finish();
+ 						mNeedStart = true;
+@@ -1195,6 +1203,7 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
+ 		public void surfaceDestroyed() {
+ 			synchronized(this) {
+ 				mHasSurface = false;
++				mSurfaceLost = true;
+ 				notify();
+ 			}
+ 		}
+@@ -1263,6 +1272,7 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
+ 		private boolean mDone;
+ 		private boolean mPaused;
+ 		private boolean mHasSurface;
++		private boolean mSurfaceLost;
+ 		private int mWidth;
+ 		private int mHeight;
+ 		private int mRenderMode;
 diff --git a/project/java/HostBrowser.java b/project/java/HostBrowser.java
 new file mode 100644
 index 000000000..3fd9433de
