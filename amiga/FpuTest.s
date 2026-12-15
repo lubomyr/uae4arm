@@ -2,15 +2,18 @@
 |
 | Usage: FpuTest (from the Shell)
 | Runs the tests in a loop so that the JIT compiles them, then prints the
-| results of the last pass, each with what it should be. Run it with JIT and
-| JIT FPU (compfpu) on and a 68020+ with an FPU; with the interpreter all of
-| them come out right anyway.
+| results of the last pass, each with what it should be. Run it on a 68020+
+| with an FPU, with JIT and JIT FPU (compfpu) on, and without JIT for the
+| interpreter: both have to come out right.
 |
 | What it covers: FMOVE.X of +inf and -inf to memory, FMOVE.X of +-inf, NaN
 | and a number too big for a double from memory (seen as a double through
 | FMOVE.D), and FCMP of +inf with itself. Before 1840c59 (the WinUAE FPU JIT
 | fixes) all of them were wrong: infinities were stored as a NaN, and loaded
-| as 1.0, a NaN as 1.5.
+| as 1.0, a NaN as 1.5. The interpreter (fpp_native.cpp) had the same
+| mistakes until the WinUAE fixes were ported there too: infinities stored
+| as 2.0 and loaded as 0, a NaN loaded as an infinity, and FCMP of +inf with
+| itself not equal.
 |
 | A test, not a tool for the users: built by build.sh into tests/, not into
 | amigaApps. Its results are kept in the code hunk, which the JIT does not
@@ -33,6 +36,11 @@ _start:
 	lea	outfh(%pc),%a0
 	move.l	%d0,(%a0)
 
+	fmove.l	%fpcr,%d0			| the FPCR we were given, shown first
+	lea	r_fpcr+4(%pc),%a0
+	move.l	%d0,(%a0)
+	fmove.l	#0,%fpcr		| round to nearest, extended: the results
+					| depend on the rounding mode
 	move.w	#499,%d7
 loop:
 	fmove.l	#1,%fp0
@@ -73,6 +81,8 @@ loop:
 
 	lea	r_fcmp+4(%pc),%a0
 	move.l	%d6,(%a0)
+	move.l	r_fpcr+4(%pc),%d0
+	fmove.l	%d0,%fpcr
 
 | print the table: label, 3 or 2 longwords got, then what they should be
 	lea	table(%pc),%a3
@@ -155,6 +165,8 @@ c_nan:	.long	0x7fff0000,0x40000000,0
 c_big:	.long	0x70000000,0x80000000,0
 
 table:
+	.word	2, l_fpcr-table, r_fpcr-table
+	.long	0,0
 	.word	3, l_pinf-table, r_pinf-table
 	.long	0x7fff0000,0,0
 	.word	3, l_ninf-table, r_ninf-table
@@ -178,6 +190,7 @@ r_lninf: .long	0,0
 r_lnan:	.long	0,0
 r_lbig:	.long	0,0
 r_fcmp:	.long	0,0
+r_fpcr:	.long	0,0
 
 dosname: .asciz	"dos.library"
 want:	.asciz	"  want "
@@ -189,4 +202,5 @@ l_lninf: .asciz	"load -inf X->D:         "
 l_lnan:	.asciz	"load NaN X->D:          "
 l_lbig:	.asciz	"load 2^12289 X->D:      "
 l_fcmp:	.asciz	"FCMP inf=inf (1=yes):   "
+l_fpcr:	.asciz	"FPCR at start (info):   "
 	.even

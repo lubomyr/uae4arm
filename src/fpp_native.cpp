@@ -76,13 +76,21 @@ static void fpp_set_mode(uae_u32 mode_control)
 }
 
 /* Functions for detecting float type */
+/* uae4arm is built with -ffast-math, which lets the compiler take isnan()
+   and isinf() as always false: test the bits of the double instead. */
+static uae_u64 fpp_bits(fptype v)
+{
+  uae_u64 u;
+  memcpy(&u, &v, sizeof u);
+  return u & 0x7fffffffffffffffULL;
+}
 static bool fpp_is_nan (fpdata *fpd)
 {
-  return isnan(fpd->fp) != 0;
+  return fpp_bits(fpd->fp) > 0x7ff0000000000000ULL;
 }
 static bool fpp_is_infinity (fpdata *fpd)
 {
-  return isinf(fpd->fp) != 0;
+  return fpp_bits(fpd->fp) == 0x7ff0000000000000ULL;
 }
 static bool fpp_is_zero(fpdata *fpd)
 {
@@ -143,6 +151,16 @@ void fpp_to_exten(fpdata *fpd, uae_u32 wrd1, uae_u32 wrd2, uae_u32 wrd3)
       fpd->fp = (wrd1 & 0x80000000) ? -0.0 : +0.0;
       return;
   }
+  /* From WinUAE: the exponent $7FFF is an infinity if the fraction (without
+     the explicit integer bit) is zero, else a NaN; ldexp() made 0 of an
+     infinity and an infinity of a NaN */
+  if ((wrd1 & 0x7fff0000) == 0x7fff0000) {
+    if ((wrd2 & 0x7fffffff) == 0 && wrd3 == 0)
+      fpd->fp = copysign(INFINITY, (wrd1 & 0x80000000) ? -1.0 : 1.0);
+    else
+      fpd->fp = copysign(NAN, (wrd1 & 0x80000000) ? -1.0 : 1.0);
+    return;
+  }
   frac = ((double)wrd2 + ((double)wrd3 / twoto32)) / 2147483648.0;
   if (wrd1 & 0x80000000)
       frac = -frac;
@@ -160,9 +178,15 @@ static void fpp_from_exten(fpdata *fpd, uae_u32 *wrd1, uae_u32 *wrd2, uae_u32 *w
     *wrd3 = 0;
     return;
 	} else if (fpp_is_nan(fpd)) {
-	 *wrd1 = 0x7fff0000;
+	 *wrd1 = (signbit(fpd->fp) ? 0x80000000 : 0) | 0x7fff0000;
 	 *wrd2 = 0xffffffff;
 	 *wrd3 = 0xffffffff;
+	 return;
+	} else if (fpp_is_infinity(fpd)) {
+	 /* From WinUAE: frexp() of an infinity is unspecified */
+	 *wrd1 = (signbit(fpd->fp) ? 0x80000000 : 0) | 0x7fff0000;
+	 *wrd2 = 0;
+	 *wrd3 = 0;
 	 return;
 	}  
 	v = fpd->fp;
@@ -596,7 +620,18 @@ static void fpp_cmp(fpdata *a, fpdata *b)
 		  v = a->fp - b->fp;
 		}
 	} else {
-		v = a->fp - b->fp;
+		// From WinUAE: equal infinities - the difference is NaN but they
+		// compare equal, negative infinities also set N. Tested and built
+		// bit by bit: -ffast-math drops isnan() and the sign of -0.0.
+		uae_u64 ua, ub;
+		memcpy(&ua, &a->fp, sizeof ua);
+		memcpy(&ub, &b->fp, sizeof ub);
+		if (ua == ub && fpp_bits(a->fp) == 0x7ff0000000000000ULL) {
+			ua &= 0x8000000000000000ULL;     // +0 or -0
+			memcpy(&v, &ua, sizeof v);
+		} else {
+			v = a->fp - b->fp;
+		}
 	}
 	a->fp = v;
 }
