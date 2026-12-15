@@ -1086,6 +1086,10 @@ LOWFUNC(NONE,NONE,2,raw_fp_fscc_ri,(RW4 d, int cc))
 		case NATIVE_CC_F_NEVER:
 			CLEAR_LOW8_xx(d, d);
 			break;
+
+		case NATIVE_CC_AL: // FST/FSST: always set (emitted nothing before)
+			SET_LOW8_xx(d, d);
+			break;
 			
 		case NATIVE_CC_NE: // Set if not equal
 		  CSETM_wc(REG_WORK1, NATIVE_CC_NE);

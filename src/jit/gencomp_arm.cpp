@@ -1059,6 +1059,7 @@ static void genmovemel(uae_u16 opcode)
 	    break;
     case sz_word:
 	    comprintf("\t\t\t\treadword(tmp,i);\n"
+		      "\t\t\t\tsign_extend_16_rr(i,i);\n"
 		      "\t\t\t\tarm_ADD_l_ri8(tmp,2);\n");
 	    break;
     default: abort();
@@ -1396,7 +1397,8 @@ static void gen_bchg(uae_u32 opcode, struct instr *curi, char* ssize) {
 		comprintf("\t live_flags();\n");
 	} else {
 		comprintf("\t jnf_BCHG_%s%s(dst,src);\n", ssize, add_imm(curi->smode));
-		comprintf("\t dont_care_flags();\n");
+		// no dont_care_flags(): only Z is not needed, N, V and C of an
+		// earlier instruction may still be (from Amiberry)
 	}
   genastore_new("dst", curi->dmode, curi->size, "dst");
   genamode_post(curi->dmode, "dstreg", curi->size, "dst", 1, 0);
@@ -1413,7 +1415,8 @@ static void gen_bclr(uae_u32 opcode, struct instr *curi, char* ssize) {
 		comprintf("\t live_flags();\n");
 	} else {
 		comprintf("\t jnf_BCLR_%s%s(dst,src);\n", ssize, add_imm(curi->smode));
-		comprintf("\t dont_care_flags();\n");
+		// no dont_care_flags(): only Z is not needed, N, V and C of an
+		// earlier instruction may still be (from Amiberry)
 	}
   genastore_new("dst", curi->dmode, curi->size, "dst");
   genamode_post(curi->dmode, "dstreg", curi->size, "dst", 1, 0);
@@ -1430,7 +1433,8 @@ static void gen_bset(uae_u32 opcode, struct instr *curi, char* ssize) {
 		comprintf("\t live_flags();\n");
 	} else {
 		comprintf("\t jnf_BSET_%s%s(dst,src);\n", ssize, add_imm(curi->smode));
-		comprintf("\t dont_care_flags();\n");
+		// no dont_care_flags(): only Z is not needed, N, V and C of an
+		// earlier instruction may still be (from Amiberry)
 	}
   genastore_new("dst", curi->dmode, curi->size, "dst");
   genamode_post(curi->dmode, "dstreg", curi->size, "dst", 1, 0);
@@ -1447,9 +1451,9 @@ static void gen_btst(uae_u32 opcode, struct instr *curi, char* ssize) {
 		comprintf("\t make_flags_live();\n");
 		comprintf("\t jff_BTST_%s%s(dst,src);\n", ssize, add_imm(curi->smode));
 		comprintf("\t live_flags();\n");
-	} else {
-		comprintf("\t dont_care_flags();\n");
 	}
+	// else nothing: BTST writes only Z, N, V and C of an earlier
+	// instruction may still be needed (no dont_care_flags(), from Amiberry)
   genamode_post(curi->dmode, "dstreg", curi->size, "dst", 1, 0);
 }
 

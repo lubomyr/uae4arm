@@ -15,6 +15,9 @@
 | as 2.0 and loaded as 0, a NaN loaded as an infinity, and FCMP of +inf with
 | itself not equal.
 |
+| FST Dn and FSF Dn (Amiberry 7165b42b7): the FPU JIT emitted nothing for
+| FST, the register kept its old byte (0 here) instead of $FF.
+|
 | A test, not a tool for the users: built by build.sh into tests/, not into
 | amigaApps. Its results are kept in the code hunk, which the JIT does not
 | mind as long as no compiled code is overwritten.
@@ -77,10 +80,17 @@ loop:
 	fbne	1f
 	moveq	#1,%d6
 1:
+	moveq	#0,%d4
+	fst	%d4			| always true: $FF
+	moveq	#-1,%d5
+	fsf	%d5			| never: $00
 	dbra	%d7,loop
 
 	lea	r_fcmp+4(%pc),%a0
 	move.l	%d6,(%a0)
+	lea	r_fscc(%pc),%a0
+	move.l	%d4,(%a0)+
+	move.l	%d5,(%a0)
 	move.l	r_fpcr+4(%pc),%d0
 	fmove.l	%d0,%fpcr
 
@@ -181,6 +191,8 @@ table:
 	.long	0x7ff00000,0
 	.word	2, l_fcmp-table, r_fcmp-table
 	.long	0,1
+	.word	2, l_fscc-table, r_fscc-table
+	.long	0xff,0xffffff00
 	.word	0
 
 r_pinf:	.long	0,0,0
@@ -190,6 +202,7 @@ r_lninf: .long	0,0
 r_lnan:	.long	0,0
 r_lbig:	.long	0,0
 r_fcmp:	.long	0,0
+r_fscc:	.long	0,0
 r_fpcr:	.long	0,0
 
 dosname: .asciz	"dos.library"
@@ -202,5 +215,6 @@ l_lninf: .asciz	"load -inf X->D:         "
 l_lnan:	.asciz	"load NaN X->D:          "
 l_lbig:	.asciz	"load 2^12289 X->D:      "
 l_fcmp:	.asciz	"FCMP inf=inf (1=yes):   "
+l_fscc:	.asciz	"FST Dn, FSF Dn:         "
 l_fpcr:	.asciz	"FPCR at start (info):   "
 	.even

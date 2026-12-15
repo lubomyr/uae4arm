@@ -26,6 +26,18 @@
 |   instruction, the DIVs ran again and again and the test took very long;
 |   the count shows that.
 |
+| Amiberry 7165b42b7 (2026-11-06), these come out right before the fix only
+| when the code goes through a memory handler, so they use the CIAs:
+| - BTST and BCHG whose own Z nobody needs threw away the flags still
+|   pending from the instruction before (C of a CMP here): a following
+|   call (a CIA read by MOVEA, which keeps the flags) dropped them;
+|   counts the passes where SCS after it was wrong, want 0;
+| - MOVEM.W to registers through a memory handler did not sign extend:
+|   reads $80xx from CIA-B SDR (unused, restored after), xx masked off;
+| - BFINS with a negative bit offset known while compiling (MOVEQ just
+|   before) used it as unsigned and wrote some $1FFFFFFC bytes away: run
+|   this one only on a fixed build.
+|
 | A test, not a tool for the users: built by build.sh into tests/, not into
 | amigaApps. Its results are kept in the code hunk, which the JIT does not
 | mind as long as no compiled code is overwritten.
@@ -58,6 +70,12 @@ _start:
 
 	lea	traps(%pc),%a0
 	clr.l	(%a0)
+	lea	r_btst(%pc),%a0
+	clr.l	(%a0)+
+	clr.l	(%a0)
+	lea	ciabsdr(%pc),%a0
+	move.b	0xbfdc00,(%a0)		| CIA-B SDR, given back at the end
+	move.b	#0x80,0xbfdc00
 	move.w	#499,%d7
 loop:
 | NEGX.B $80, X clear, Z set: $80, X N V C set, Z cleared
@@ -127,8 +145,49 @@ divs0n:	lea	r_ds0(%pc),%a0
 	lea	r_ds0f(%pc),%a2
 	bsr	keepframe
 
+| BTST with no flags needed, then a call: C of the CMP must survive
+	moveq	#1,%d2
+	cmp.w	#250,%d7		| C set for d7 < 250
+	btst	#0,%d2
+	movea.w	0xbfe000,%a1		| CIA-A, through a memory handler
+	scs	%d0
+	cmp.w	#250,%d7
+	scs	%d1
+	cmp.b	%d0,%d1
+	beq.s	1f
+	lea	r_btst(%pc),%a0
+	addq.l	#1,(%a0)
+1:
+| the same with BCHG
+	cmp.w	#250,%d7
+	bchg	#0,%d2
+	movea.w	0xbfe000,%a1
+	scs	%d0
+	cmp.w	#250,%d7
+	scs	%d1
+	cmp.b	%d0,%d1
+	beq.s	1f
+	lea	r_bchg(%pc),%a0
+	addq.l	#1,(%a0)
+1:
+| MOVEM.W (An),Dn through a memory handler
+	lea	0xbfdc00,%a0
+	move.l	#0x12345678,%d0
+	movem.w	(%a0),%d0
+	andi.l	#0xffffff00,%d0
+	lea	r_movem(%pc),%a0
+	move.l	%d0,(%a0)
+| BFINS with the offset -8 in a register known to the compiler
+	lea	r_bfins+4(%pc),%a0
+	move.l	#0x11223344,-4(%a0)
+	move.l	#0x55667788,(%a0)
+	moveq	#-8,%d1
+	moveq	#-91,%d2		| $A5
+	bfins	%d2,(%a0){%d1:8}
+
 	dbra	%d7,loop
 
+	move.b	ciabsdr(%pc),0xbfdc00
 	move.l	oldtrap(%pc),50(%a4)
 
 | print the table: label, n longwords got, then what they should be
@@ -270,6 +329,14 @@ table:
 	.long	0x06,0,0
 	.word	1, l_traps-table, traps-table
 	.long	1000
+	.word	1, l_btst-table, r_btst-table
+	.long	0
+	.word	1, l_bchg-table, r_bchg-table
+	.long	0
+	.word	1, l_movem-table, r_movem-table
+	.long	0xffff8000
+	.word	2, l_bfins-table, r_bfins-table
+	.long	0x112233a5,0x55667788
 	.word	0
 
 r_negxb: .long	0,0
@@ -279,6 +346,12 @@ r_du0:	.long	0,0,0
 r_du0f:	.long	0,0,0
 r_ds0:	.long	0,0
 r_ds0f:	.long	0,0,0
+r_btst:	.long	0
+r_bchg:	.long	0
+r_movem: .long	0
+r_bfins: .long	0,0
+ciabsdr: .byte	0
+	.even
 
 dosname: .asciz	"dos.library"
 want:	.asciz	" want "
@@ -291,4 +364,8 @@ l_du0f:	.asciz	"DIVUL /0 CCR,PC,IA (040:02): "
 l_ds0:	.asciz	"DIVSL /0 Dq,Dr:              "
 l_ds0f:	.asciz	"DIVSL /0 CCR,PC,IA (040:02): "
 l_traps: .asciz	"Divide-by-zero traps taken:  "
+l_btst:	.asciz	"BTST nf, C lost (passes):    "
+l_bchg:	.asciz	"BCHG nf, C lost (passes):    "
+l_movem: .asciz	"MOVEM.W CIA sign extend:     "
+l_bfins: .asciz	"BFINS offset -8 (fixed only):"
 	.even
