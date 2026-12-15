@@ -1794,10 +1794,15 @@ void alloc_cache(void)
   }
 }
 
+/* The checksum of the 68k code a block was compiled from. A sum and an xor
+   of the longwords did not change when two of them changed places (code
+   copied over with the same words in another order, as Amiberry found in
+   b211a9f69), and the block kept running the old code. Now a 64-bit FNV-1a
+   hash of the longwords, which depends on their order; its halves are c1
+   and c2. */
 static void calc_checksum(blockinfo* bi, uae_u32* c1, uae_u32* c2)
 {
-  uae_u32 k1 = 0;
-  uae_u32 k2 = 0;
+  uae_u64 h = 0xcbf29ce484222325ULL;
 
   checksum_info *csi = bi->csi;
   while (csi) {
@@ -1811,8 +1816,7 @@ static void calc_checksum(blockinfo* bi, uae_u32* c1, uae_u32* c2)
 
     if (len >= 0 && len <= MAX_CHECKSUM_LEN) {
       while (len > 0) {
-        k1 += *pos;
-        k2 ^= *pos;
+        h = (h ^ *pos) * 0x100000001b3ULL;
         pos++;
         len -= 4;
       }
@@ -1821,8 +1825,8 @@ static void calc_checksum(blockinfo* bi, uae_u32* c1, uae_u32* c2)
     csi = csi->next;
   }
 
-  *c1 = k1;
-  *c2 = k2;
+  *c1 = (uae_u32)h;
+  *c2 = (uae_u32)(h >> 32);
 }
 
 int check_for_cache_miss(void)

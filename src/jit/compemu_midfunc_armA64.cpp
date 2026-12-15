@@ -1084,6 +1084,23 @@ MIDFUNC(1,fflags_into_flags,())
 }
 MENDFUNC(1,fflags_into_flags,())
 
+/* From Amiberry: FScc and FBcc need the FPU condition codes in the host
+ * flags for one test, but the 68k CCR must stay. fflags_into_flags() made
+ * them the CCR (live_flags), and the block end stored them as the CCR.
+ * Save the CCR (clobber_flags), load the FPU flags and leave the host
+ * flags TRASH: the CCR is reloaded from its saved copy when next needed,
+ * and the conditional jump at the end of an FBcc block still sees these
+ * flags (flush does not change them). */
+MIDFUNC(0,fflags_into_flags_keep_ccr,())
+{
+	clobber_flags();
+	int r = f_readreg(FP_RESULT);
+	raw_fflags_into_flags(r);
+	f_unlock(r);
+	live.flags_in_flags = TRASH;
+}
+MENDFUNC(0,fflags_into_flags_keep_ccr,())
+
 MIDFUNC(2,fp_from_exten_mr,(RR4 adr, FR s))
 {
   clobber_flags();

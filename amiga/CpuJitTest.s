@@ -38,6 +38,11 @@
 |   before) used it as unsigned and wrote some $1FFFFFFC bytes away: run
 |   this one only on a fixed build.
 |
+| Block checksum (Amiberry b211a9f69, written anew): it was a sum and an
+| xor of the code longwords, so two of them changing places went unseen
+| and the old compiled code kept running after CacheClearU. Runs code until
+| it is compiled, swaps two longwords, runs it again: want 5 then 1.
+|
 | A test, not a tool for the users: built by build.sh into tests/, not into
 | amigaApps. Its results are kept in the code hunk, which the JIT does not
 | mind as long as no compiled code is overwritten.
@@ -190,6 +195,27 @@ divs0n:	lea	r_ds0(%pc),%a0
 	move.b	ciabsdr(%pc),0xbfdc00
 	move.l	oldtrap(%pc),50(%a4)
 
+| Block checksum: run code until compiled, swap two of its longwords,
+| CacheClearU, run it again: the new code must run
+	lea	swapcode(%pc),%a2
+	move.l	#0x70014e71,(%a2)	| moveq #1,d0; nop
+	move.l	#0x70054e71,4(%a2)	| moveq #5,d0; nop
+	move.w	#0x4e75,8(%a2)		| rts
+	bsr	cacheclear
+	move.w	#999,%d5
+1:	jsr	(%a2)
+	dbra	%d5,1b
+	lea	r_swap(%pc),%a0
+	move.l	%d0,(%a0)
+	move.l	#0x70054e71,(%a2)	| the same two, swapped
+	move.l	#0x70014e71,4(%a2)
+	bsr	cacheclear
+	move.w	#999,%d5
+1:	jsr	(%a2)
+	dbra	%d5,1b
+	lea	r_swap+4(%pc),%a0
+	move.l	%d0,(%a0)
+
 | print the table: label, n longwords got, then what they should be
 	lea	table(%pc),%a3
 next:
@@ -225,6 +251,13 @@ done:
 exit:
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	moveq	#0,%d0
+	rts
+
+cacheclear:
+	move.l	%a6,-(%sp)
+	movea.l	4,%a6
+	jsr	-636(%a6)		| CacheClearU
+	movea.l	(%sp)+,%a6
 	rts
 
 | before a DIV by zero: no frame seen yet
@@ -337,6 +370,8 @@ table:
 	.long	0xffff8000
 	.word	2, l_bfins-table, r_bfins-table
 	.long	0x112233a5,0x55667788
+	.word	2, l_swap-table, r_swap-table
+	.long	5,1
 	.word	0
 
 r_negxb: .long	0,0
@@ -350,6 +385,9 @@ r_btst:	.long	0
 r_bchg:	.long	0
 r_movem: .long	0
 r_bfins: .long	0,0
+r_swap:	.long	0,0
+	.balign	4
+swapcode: .long	0,0,0
 ciabsdr: .byte	0
 	.even
 
@@ -368,4 +406,5 @@ l_btst:	.asciz	"BTST nf, C lost (passes):    "
 l_bchg:	.asciz	"BCHG nf, C lost (passes):    "
 l_movem: .asciz	"MOVEM.W CIA sign extend:     "
 l_bfins: .asciz	"BFINS offset -8 (fixed only):"
+l_swap:	.asciz	"Code longwords swapped:      "
 	.even

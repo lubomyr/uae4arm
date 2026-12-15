@@ -18,6 +18,10 @@
 | FST Dn and FSF Dn (Amiberry 7165b42b7): the FPU JIT emitted nothing for
 | FST, the register kept its old byte (0 here) instead of $FF.
 |
+| FScc and FBcc keep the integer CCR (Amiberry 7165b42b7): the FPU JIT
+| put the FPU condition codes into the CCR. Counts the passes where C of a
+| CMP before them was wrong after them, want 0 0.
+|
 | A test, not a tool for the users: built by build.sh into tests/, not into
 | amigaApps. Its results are kept in the code hunk, which the JIT does not
 | mind as long as no compiled code is overwritten.
@@ -44,6 +48,9 @@ _start:
 	move.l	%d0,(%a0)
 	fmove.l	#0,%fpcr		| round to nearest, extended: the results
 					| depend on the rounding mode
+	lea	r_kccr(%pc),%a0
+	clr.l	(%a0)+
+	clr.l	(%a0)
 	move.w	#499,%d7
 loop:
 	fmove.l	#1,%fp0
@@ -84,6 +91,31 @@ loop:
 	fst	%d4			| always true: $FF
 	moveq	#-1,%d5
 	fsf	%d5			| never: $00
+
+| FScc and FBcc must keep the CCR: C of a CMP before them reaches SCS
+	fmove.l	#1,%fp1
+	ftst.x	%fp1
+	cmp.w	#250,%d7		| C set for d7 < 250
+	fseq	%d1
+	scs	%d2
+	cmp.w	#250,%d7
+	scs	%d3
+	cmp.b	%d2,%d3
+	beq.s	1f
+	lea	r_kccr(%pc),%a0
+	addq.l	#1,(%a0)
+1:	ftst.x	%fp1
+	cmp.w	#250,%d7
+	fbne	2f			| taken, ends the compiled block
+	nop
+2:	scs	%d2
+	cmp.w	#250,%d7
+	scs	%d3
+	cmp.b	%d2,%d3
+	beq.s	1f
+	lea	r_kccr+4(%pc),%a0
+	addq.l	#1,(%a0)
+1:
 	dbra	%d7,loop
 
 	lea	r_fcmp+4(%pc),%a0
@@ -193,6 +225,8 @@ table:
 	.long	0,1
 	.word	2, l_fscc-table, r_fscc-table
 	.long	0xff,0xffffff00
+	.word	2, l_kccr-table, r_kccr-table
+	.long	0,0
 	.word	0
 
 r_pinf:	.long	0,0,0
@@ -203,6 +237,7 @@ r_lnan:	.long	0,0
 r_lbig:	.long	0,0
 r_fcmp:	.long	0,0
 r_fscc:	.long	0,0
+r_kccr:	.long	0,0
 r_fpcr:	.long	0,0
 
 dosname: .asciz	"dos.library"
@@ -216,5 +251,6 @@ l_lnan:	.asciz	"load NaN X->D:          "
 l_lbig:	.asciz	"load 2^12289 X->D:      "
 l_fcmp:	.asciz	"FCMP inf=inf (1=yes):   "
 l_fscc:	.asciz	"FST Dn, FSF Dn:         "
+l_kccr:	.asciz	"CCR lost FScc,FBcc:     "
 l_fpcr:	.asciz	"FPCR at start (info):   "
 	.even
