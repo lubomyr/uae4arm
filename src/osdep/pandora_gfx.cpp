@@ -937,10 +937,13 @@ int check_prefs_changed_gfx (void)
 	currprefs.harddrive_read_only = changed_prefs.harddrive_read_only;
 
 #ifdef ANDROIDSDL
+  // The wrapper takes the screen ratio in SDL_SetVideoMode() only, so a new
+  // one from UAE-Configuration needs the screen opened again (issue #65)
+  bool ratio_changed = currprefs.keepAspectRatio != changed_prefs.keepAspectRatio;
   check_prefs_changed_onscreen();
-  // The screen turned while the Amiga runs
-  if (!changed && prSDLScreen != NULL && opened_screen_w > 0 &&
-      (SDL_ANDROID_sRealWindowWidth != opened_screen_w || SDL_ANDROID_sRealWindowHeight != opened_screen_h)) {
+  // The screen turned, or its ratio changed, while the Amiga runs
+  if (!changed && prSDLScreen != NULL && opened_screen_w > 0 && (ratio_changed ||
+      SDL_ANDROID_sRealWindowWidth != opened_screen_w || SDL_ANDROID_sRealWindowHeight != opened_screen_h)) {
     update_display(&currprefs);
     changed = 1;
   }
