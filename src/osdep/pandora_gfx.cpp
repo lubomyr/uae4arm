@@ -867,6 +867,20 @@ static void check_prefs_changed_onscreen(void)
   ONSCREEN_PREF(pos_y_button5)
   ONSCREEN_PREF(pos_x_button6)
   ONSCREEN_PREF(pos_y_button6)
+  // Read from changed_prefs by the input code or update_onscreen_appearance(),
+  // but nothing else brings them over to currprefs, so asking UAE-Configuration
+  // for them gave the old value - and the ones update_onscreen() applies did not
+  // apply at all (issue #65)
+  ONSCREEN_PREF(onScreen_dpad_mode)
+  ONSCREEN_PREF(keepAspectRatio)
+  ONSCREEN_PREF(externalMonitor)
+  ONSCREEN_PREF(mouseWithDpad)
+  ONSCREEN_PREF(mouseWithDpadSpeed)
+  ONSCREEN_PREF(mouseWithDpadAccel)
+  ONSCREEN_PREF(mouseButtonsAB)
+  ONSCREEN_PREF(mouseHoldClick)
+  ONSCREEN_PREF(mouseTapTolerance)
+  ONSCREEN_PREF(disableMenuVKeyb)
 #undef ONSCREEN_PREF
   if (changed)
     update_onscreen();
