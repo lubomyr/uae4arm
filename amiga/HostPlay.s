@@ -31,8 +31,14 @@
 | The button with a box in the title bar, left of the zoom gadget, the key F
 | or the parameter FULLSCREEN show the video on a screen of its own, an RTG
 | mode near its size in the proportions of the Workbench, as HostView does
-| it. There a click of the left button or space pause and play on; the
-| right button or Esc go back to the window, or end it after FULLSCREEN.
+| it. There the emulator draws a bar over the bottom of the video while the
+| mouse moves, and two seconds after, as HostBrowser its buttons: a button
+| that pauses and plays on, the time, a slider to drag or click on, and a
+| button back to the window; the tool hands it the mouse, and it tells what
+| to do. A click elsewhere
+| or space pause and play on; the right button or Esc go back to the
+| window, or end it after FULLSCREEN. The cursor keys go ten seconds back
+| and on, up and down a minute, in the window too.
 |
 | The window opens on the Workbench screen, which has to be an RTG one
 | (uaegfx) with 16 or 32 bits; the emulator makes Picasso96's 15 and 24 bit
@@ -55,9 +61,13 @@
 	.ifdef	HOSTVIEW
 	.set	HOSTVIDEO_VERSION, 5	| pictures on a screen of their own
 	.else
-	.set	HOSTVIDEO_VERSION, 12	| videos on a screen of their own, kept up with
+	.set	HOSTVIDEO_VERSION, 13	| the bar over a video on a screen of its own
 	.endif
 	.set	HV_PACE, 28
+	.set	HV_CONTROLS, 30		| the bar there: 0 pressed, 1 let go, 2 moved
+	.set	HV_CONTROLS_PAUSE, 1	| what the tool does after
+	.set	HV_CONTROLS_BACK, 2
+	.set	HV_CONTROLS_SEEKED, 3
 	.set	HV_SLOWER, 29
 	.set	HOSTSHOW, 200		| uaelib function that makes the copy
 
@@ -68,6 +78,7 @@
 	.set	IDCMP_NEWSIZE, 0x2
 	.set	IDCMP_REFRESHWINDOW, 0x4
 	.set	IDCMP_MOUSEBUTTONS, 0x8
+	.set	IDCMP_MOUSEMOVE, 0x10
 	.set	IDCMP_GADGETDOWN, 0x20
 	.set	IDCMP_GADGETUP, 0x40
 	.set	IDCMP_CLOSEWINDOW, 0x200
@@ -155,7 +166,8 @@
 	.set	FULLCLASS, 188		| the class of the button's image
 	.set	PACETICKS, 192		| HostPlay: IntuiTicks since the frames were
 	.set	PACEWAIT, 196		| counted; the first count after a screen
-	.set	VARSIZE, 200		| opened, which is left alone
+	.set	MOUSEXY, 200		| of the message: im_MouseX << 16 | im_MouseY
+	.set	VARSIZE, 204		| opened, which is left alone
 | HostView's buttons for the pictures after and before take the places of
 | the slider and the play button; the image of the play button is the
 | arrow of the one after
@@ -507,6 +519,8 @@ msgloop:
 	movea.l	28(%a1),%a2		| im_IAddress
 	move.w	32(%a1),%d4		| im_MouseX
 	ext.l	%d4
+	lea	vars(%pc),%a0
+	move.l	32(%a1),MOUSEXY(%a0)	| im_MouseX, im_MouseY
 	jsr	-378(%a6)		| ReplyMsg
 	cmp.l	#IDCMP_CLOSEWINDOW,%d2
 	beq.w	quit
@@ -531,7 +545,7 @@ notsize:
 	movea.l	%a3,%a0
 	moveq	#1,%d0
 	jsr	-366(%a6)		| EndRefresh
-	bra.s	msgloop
+	bra.w	msgloop
 notrefresh:
 	.ifndef	HOSTVIEW
 	cmp.l	#IDCMP_GADGETDOWN,%d2
@@ -586,13 +600,45 @@ notup:
 	bne.s	1f			| up?
 	bsr.w	pacecheck
 	bra.w	msgloop
-| On the screen of its own: the left button pauses and plays on, the right
-| one goes back, as Esc
+| The cursor keys: ten seconds back and on, up and down a minute
+1:	cmp.l	#IDCMP_RAWKEY,%d2
+	bne.s	1f
+	moveq	#-10,%d0
+	cmp.w	#0x4F,%d3		| left
+	beq.s	2f
+	moveq	#10,%d0
+	cmp.w	#0x4E,%d3		| right
+	beq.s	2f
+	moveq	#60,%d0
+	cmp.w	#0x4C,%d3		| up
+	beq.s	2f
+	moveq	#-60,%d0
+	cmp.w	#0x4D,%d3		| down
+	bne.w	msgloop
+2:	bsr.w	skip
+	bra.w	msgloop
+| On the screen of its own the emulator draws a bar over the bottom of the
+| video and tells what a click on it does: outside it the left button
+| pauses and plays on. The right one goes back, as Esc.
+1:	cmp.l	#IDCMP_MOUSEMOVE,%d2
+	bne.s	1f
+	moveq	#2,%d2
+	bsr.w	controls
+	bra.w	msgloop
 1:	cmp.l	#IDCMP_MOUSEBUTTONS,%d2
 	bne.s	notmouse
 	cmp.w	#0xE9,%d3		| MENUUP
 	beq.w	goback
+	moveq	#0,%d2
+	cmp.w	#0x68,%d3		| SELECTDOWN
+	beq.s	2f
 	cmp.w	#0xE8,%d3		| SELECTUP
+	bne.w	msgloop
+	moveq	#1,%d2
+2:	bsr.w	controls
+	cmp.l	#HV_CONTROLS_BACK,%d0
+	beq.w	goback
+	cmp.l	#HV_CONTROLS_PAUSE,%d0
 	bne.w	msgloop
 	bsr.w	playpause
 	bra.w	msgloop
@@ -2174,6 +2220,48 @@ put2:
 	move.b	%d0,(%a0)+
 	rts
 
+| The mouse on the screen of its own, %d2 0 pressed, 1 let go, 2 moved, to
+| the emulator's bar; %d0 what to do after, HV_CONTROLS_...
+controls:
+	movem.l	%d2-%d4/%a2,-(%sp)
+	lea	vars(%pc),%a2
+	moveq	#0,%d0
+	tst.l	FULLSCR(%a2)
+	beq.s	1f
+	moveq	#HV_CONTROLS,%d0
+	move.l	%d5,%d1
+	move.l	MOUSEXY(%a2),%d3
+	moveq	#0,%d4
+	bsr.w	callhost
+	cmp.l	#HV_CONTROLS_SEEKED,%d0	| somewhere else: not at the end
+	bne.s	1f
+	clr.l	ATEND(%a2)
+1:	movem.l	(%sp)+,%d2-%d4/%a2
+	rts
+
+| %d0 seconds on from where the video is, back when below 0; the slider
+| in the window goes there too
+skip:
+	movem.l	%d2-%d4/%a2,-(%sp)
+	lea	vars(%pc),%a2
+	muls	#1000,%d0
+	move.l	%d0,%d2
+	moveq	#7,%d0			| the time
+	move.l	%d5,%d1
+	bsr.w	callhost
+	add.l	%d0,%d2
+	bpl.s	1f
+	moveq	#0,%d2
+1:	moveq	#9,%d0			| seek
+	move.l	%d5,%d1
+	moveq	#0,%d3
+	moveq	#0,%d4
+	bsr.w	callhost
+	clr.l	ATEND(%a2)
+	bsr.w	moveslider
+	movem.l	(%sp)+,%d2-%d4/%a2
+	rts
+
 | Pauses, plays on, or plays again from the start once the video ended
 playpause:
 	movem.l	%d2-%d4/%a2,-(%sp)
@@ -2481,6 +2569,13 @@ titletags:	.long	GA_RelRight, 0
 		.long	GA_TopBorder, 1
 		.long	GA_RelVerify, 1
 		.long	0
+	.ifdef	HOSTVIEW
+	.set	FULLIDCMP, IDCMP_MOUSEBUTTONS+IDCMP_REFRESHWINDOW+IDCMP_VANILLAKEY+IDCMP_RAWKEY+IDCMP_INTUITICKS
+	.set	FULLMOVES, 0
+	.else				| HostPlay: the mouse moving shows the bar
+	.set	FULLIDCMP, IDCMP_MOUSEBUTTONS+IDCMP_MOUSEMOVE+IDCMP_REFRESHWINDOW+IDCMP_VANILLAKEY+IDCMP_RAWKEY+IDCMP_INTUITICKS
+	.set	FULLMOVES, 1
+	.endif
 fullscrtags:	.long	0x80000032, 0	| SA_DisplayID
 		.long	0x80000023, 0	| SA_Width
 		.long	0x80000024, 0	| SA_Height
@@ -2492,7 +2587,8 @@ fullscrtags:	.long	0x80000032, 0	| SA_DisplayID
 fullwintags:	.long	0x80000066, 0	| WA_Width
 		.long	0x80000067, 0	| WA_Height
 		.long	0x80000070, 0	| WA_CustomScreen
-		.long	0x8000006A, IDCMP_MOUSEBUTTONS+IDCMP_REFRESHWINDOW+IDCMP_VANILLAKEY+IDCMP_RAWKEY+IDCMP_INTUITICKS
+		.long	0x8000006A, FULLIDCMP
+		.long	0x80000086, FULLMOVES	| WA_ReportMouse
 		.long	0x80000085, 1	| WA_Backdrop
 		.long	0x80000088, 1	| WA_Borderless
 		.long	0x80000089, 1	| WA_Activate
@@ -2586,8 +2682,10 @@ msg_usage:	.ascii	"Usage: HostPlay [<file>] [FULLSCREEN]\n"
 		.ascii	"it asks for one. In the bottom border: where the video is,\n"
 		.ascii	"play and pause, another file. Space pauses, Esc ends it.\n"
 		.ascii	"The button in the title bar or F: full screen and back.\n"
-		.ascii	"There a click or space pauses, the right button or Esc go\n"
-		.ascii	"back to the window; FULLSCREEN starts there, and they end it.\n"
+		.ascii	"There the mouse shows a bar: pause, where the video is, and\n"
+		.ascii	"back; a click elsewhere or space pauses, the right button or\n"
+		.ascii	"Esc go back; FULLSCREEN starts there, and they end it.\n"
+		.ascii	"Cursor left and right: 10 seconds, up and down: a minute.\n"
 		.ascii	"A file the host cannot reach, such as one inside a hardfile,\n"
 		.asciz	"goes over to it first; Ctrl-C stops that.\n"
 msg_cannot:	.asciz	"uae4arm cannot play this file\n"

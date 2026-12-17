@@ -142,7 +142,17 @@ extern "C" void SDL_ANDROID_SetBrowserDownloadDir(const char *path);
                                its own on which the video could not keep
                                up: no larger one for videos, this session */
 
-#define HV_API_VERSION 12    /* videos on a screen of their own, kept up with */
+#define HV_CMD_CONTROLS 30  /* handle, 0 pressed 1 let go 2 moved 3 shown,
+                               x << 16 | y: the bar of a video on a screen
+                               of its own; gives back HV_CONTROLS_... */
+
+#define HV_API_VERSION 13    /* the bar over a video on a screen of its own */
+
+/* what HV_CMD_CONTROLS gives back: what the tool does after */
+#define HV_CONTROLS_NONE 0
+#define HV_CONTROLS_PAUSE 1   /* pause, or play on - from the start at the end */
+#define HV_CONTROLS_BACK 2    /* back to the window */
+#define HV_CONTROLS_SEEKED 3  /* it went to another place: not at the end */
 
 /* Where the buttons over the page go on a screen of w x h: three squares of
    the size *size, a fifth of it apart, a quarter of it from the top and the
@@ -2676,6 +2686,226 @@ static video_source *open_source(const char *path)
 	return NULL;
 }
 
+/* The bar over a video on a screen of its own, drawn by the host into the
+   frame: a button that pauses and plays on, the time, a slider for where
+   the video is, and a button back to the window. The mouse shows it, for
+   CTL_SHOW_MS after it last moved. */
+#define CTL_SHOW_MS 2000
+
+enum { CTL_NONE, CTL_OUTSIDE, CTL_PLAY, CTL_TRACK, CTL_BACK, CTL_BAR };
+
+/* What the bar shows: a new frame is drawn when that changes */
+struct ctl_look {
+	bool on = false;
+	bool paused = false;
+	int press = CTL_NONE;
+	int ms = 0;        /* where the video is, or the knob is dragged to */
+	int duration = 0;  /* ms */
+	bool operator!=(const ctl_look &o) const {
+		/* the time by the second, the knob dragged to the pixel */
+		return on != o.on || (on && (paused != o.paused || press != o.press ||
+			duration != o.duration ||
+			(press == CTL_TRACK ? ms != o.ms : ms / 1000 != o.ms / 1000)));
+	}
+};
+
+/* Where the parts of the bar lie on a screen of w x h */
+struct ctl_place {
+	int top;            /* of the bar, to the bottom of the screen */
+	int b, by;          /* the buttons' size and top */
+	int play, back;     /* their left */
+	int k, text;        /* the size of the font's dots, the left of the time */
+	int t0, t1;         /* the slider's track, left to right */
+};
+
+/* "m:ss", or "h:mm:ss" when the video is an hour or longer */
+static int ctl_time(char *out, int ms, bool hours)
+{
+	int s = ms / 1000;
+	if (hours)
+		return sprintf(out, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+	return sprintf(out, "%d:%02d", s / 60, s % 60);
+}
+
+static void ctl_text(char *out, int ms, int duration)
+{
+	bool hours = duration >= 3600000;
+	int n = ctl_time(out, ms, hours);
+	if (duration > 0) {
+		strcpy(out + n, " / ");
+		ctl_time(out + n + 3, duration, hours);
+	}
+}
+
+static void ctl_layout(int w, int h, int duration, ctl_place *p)
+{
+	int bar = h / 14;
+	if (bar < 28)
+		bar = 28;
+	int m = bar / 6;
+	p->top = h - bar;
+	p->b = bar - 2 * m;
+	p->by = p->top + m;
+	p->play = m;
+	p->back = w - m - p->b;
+	p->k = p->b / 9 > 1 ? p->b / 9 : 1;
+	p->text = p->play + p->b + 2 * m;
+	/* room for the longest time of this video, so the track stays put */
+	char widest[32];
+	ctl_text(widest, duration, duration);
+	int len = (int)strlen(widest);
+	p->t0 = p->text + len * 4 * p->k + 3 * m;
+	p->t1 = p->back - 3 * m;
+	if (p->t1 < p->t0)
+		p->t1 = p->t0;
+}
+
+/* The part of the bar at x, y: CTL_OUTSIDE above it */
+static int ctl_hit(const ctl_place &p, int x, int y)
+{
+	if (y < p.top)
+		return CTL_OUTSIDE;
+	if (x >= p.play && x < p.play + p.b)
+		return CTL_PLAY;
+	if (x >= p.back && x < p.back + p.b)
+		return CTL_BACK;
+	int grip = p.b / 2;
+	if (x >= p.t0 - grip && x <= p.t1 + grip)
+		return CTL_TRACK;
+	return CTL_BAR;
+}
+
+/* The time at x along the track */
+static int ctl_track_ms(const ctl_place &p, int x, int duration)
+{
+	if (x <= p.t0 || p.t1 <= p.t0)
+		return 0;
+	if (x >= p.t1)
+		return duration;
+	return (int)((int64_t)duration * (x - p.t0) / (p.t1 - p.t0));
+}
+
+static inline void get_pixel(const uae_u8 *p, int format, int *r, int *g, int *b)
+{
+	uae_u16 w;
+	switch (format) {
+	case RGBFB_R5G6B5PC: case RGBFB_B5G6R5PC: case RGBFB_R5G6B5:
+		w = format == RGBFB_R5G6B5 ? (p[0] << 8) | p[1] : p[0] | (p[1] << 8);
+		*r = (w >> 11) << 3; *g = ((w >> 5) & 63) << 2; *b = (w & 31) << 3;
+		if (format == RGBFB_B5G6R5PC) { int t = *r; *r = *b; *b = t; }
+		break;
+	case RGBFB_R5G5B5PC: case RGBFB_B5G5R5PC: case RGBFB_R5G5B5:
+		w = format == RGBFB_R5G5B5 ? (p[0] << 8) | p[1] : p[0] | (p[1] << 8);
+		*r = ((w >> 10) & 31) << 3; *g = ((w >> 5) & 31) << 3; *b = (w & 31) << 3;
+		if (format == RGBFB_B5G5R5PC) { int t = *r; *r = *b; *b = t; }
+		break;
+	case RGBFB_R8G8B8: *r = p[0]; *g = p[1]; *b = p[2]; break;
+	case RGBFB_B8G8R8: *b = p[0]; *g = p[1]; *r = p[2]; break;
+	case RGBFB_A8R8G8B8: *r = p[1]; *g = p[2]; *b = p[3]; break;
+	case RGBFB_A8B8G8R8: *b = p[1]; *g = p[2]; *r = p[3]; break;
+	case RGBFB_R8G8B8A8: *r = p[0]; *g = p[1]; *b = p[2]; break;
+	case RGBFB_B8G8R8A8: *b = p[0]; *g = p[1]; *r = p[2]; break;
+	default: *r = *g = *b = 0; break;
+	}
+}
+
+/* Grey c of strength a (0..255) over the pixels of a rectangle */
+static void ctl_fill(uae_u8 *dst, int w, int h, int stride, int format,
+	int x0, int y0, int x1, int y1, int c, int a)
+{
+	int bpp = format_bpp(format);
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 > w) x1 = w;
+	if (y1 > h) y1 = h;
+	for (int y = y0; y < y1; y++) {
+		uae_u8 *p = dst + (size_t)y * stride + (size_t)x0 * bpp;
+		for (int x = x0; x < x1; x++, p += bpp) {
+			int r, g, b;
+			get_pixel(p, format, &r, &g, &b);
+			put_pixel(p, format, (r * (255 - a) + c * a) / 255,
+				(g * (255 - a) + c * a) / 255, (b * (255 - a) + c * a) / 255);
+		}
+	}
+}
+
+/* Digits, ':' and '/' of 3 x 5 dots, a row in each 3 bits */
+static const uae_u8 ctl_font[12][5] = {
+	{ 7, 5, 5, 5, 7 }, { 2, 6, 2, 2, 7 }, { 7, 1, 7, 4, 7 }, { 7, 1, 7, 1, 7 },
+	{ 5, 5, 7, 1, 1 }, { 7, 4, 7, 1, 7 }, { 7, 4, 7, 5, 7 }, { 7, 1, 2, 2, 2 },
+	{ 7, 5, 7, 5, 7 }, { 7, 5, 7, 1, 7 }, { 0, 2, 0, 2, 0 }, { 1, 1, 2, 4, 4 },
+};
+
+static void ctl_print(uae_u8 *dst, int w, int h, int stride, int format,
+	int x, int y, int k, const char *s)
+{
+	for (; *s; s++, x += 4 * k) {
+		int g = *s >= '0' && *s <= '9' ? *s - '0' : *s == ':' ? 10 : *s == '/' ? 11 : -1;
+		if (g < 0)
+			continue;
+		for (int row = 0; row < 5; row++)
+			for (int col = 0; col < 3; col++)
+				if (ctl_font[g][row] & (4 >> col))
+					ctl_fill(dst, w, h, stride, format, x + col * k, y + row * k,
+						x + (col + 1) * k, y + (row + 1) * k, 255, 255);
+	}
+}
+
+/* The bar over the frame just drawn */
+static void ctl_draw_bar(uae_u8 *dst, int w, int h, int stride, int format, const ctl_look &l)
+{
+	ctl_place p;
+	ctl_layout(w, h, l.duration, &p);
+	int b = p.b;
+	/* dark under all of it */
+	ctl_fill(dst, w, h, stride, format, 0, p.top, w, h, 0, 150);
+	/* the buttons: a lighter square when pressed */
+	for (int i = 0; i < 2; i++) {
+		int bx = i ? p.back : p.play;
+		if (l.press == (i ? CTL_BACK : CTL_PLAY))
+			ctl_fill(dst, w, h, stride, format, bx, p.by, bx + b, p.by + b, 255, 70);
+	}
+	/* paused: a triangle to play on; playing: two bars to pause */
+	int lo = b / 4, hi = b - b / 4;
+	if (l.paused) {
+		int half = (hi - lo) / 2;
+		for (int u = lo; u < hi; u++) {
+			int reach = (int)((int64_t)half * (hi - u) / (hi - lo));
+			ctl_fill(dst, w, h, stride, format, p.play + u, p.by + b / 2 - reach,
+				p.play + u + 1, p.by + b / 2 + reach + 1, 255, 230);
+		}
+	} else {
+		int bw = (hi - lo) / 3;
+		ctl_fill(dst, w, h, stride, format, p.play + lo, p.by + lo, p.play + lo + bw, p.by + hi, 255, 230);
+		ctl_fill(dst, w, h, stride, format, p.play + hi - bw, p.by + lo, p.play + hi, p.by + hi, 255, 230);
+	}
+	/* back to the window: a frame with a thick bar on top */
+	int t = b / 16 > 2 ? b / 16 : 2;
+	ctl_fill(dst, w, h, stride, format, p.back + lo, p.by + lo, p.back + hi, p.by + lo + 3 * t, 255, 230);
+	ctl_fill(dst, w, h, stride, format, p.back + lo, p.by + hi - t, p.back + hi, p.by + hi, 255, 230);
+	ctl_fill(dst, w, h, stride, format, p.back + lo, p.by + lo, p.back + lo + t, p.by + hi, 255, 230);
+	ctl_fill(dst, w, h, stride, format, p.back + hi - t, p.by + lo, p.back + hi, p.by + hi, 255, 230);
+	/* the time */
+	char text[32];
+	ctl_text(text, l.ms, l.duration);
+	ctl_print(dst, w, h, stride, format, p.text, p.by + (b - 5 * p.k) / 2, p.k, text);
+	/* the track, light up to where the video is, and the knob */
+	if (l.duration <= 0)
+		return;
+	int mid = p.by + b / 2, th = b / 10 > 2 ? b / 10 : 2;
+	int kx = p.t0 + (int)((int64_t)(p.t1 - p.t0) * (l.ms < l.duration ? l.ms : l.duration) / l.duration);
+	ctl_fill(dst, w, h, stride, format, p.t0, mid - th / 2, kx, mid - th / 2 + th, 255, 200);
+	ctl_fill(dst, w, h, stride, format, kx, mid - th / 2, p.t1, mid - th / 2 + th, 255, 80);
+	int r = b / 4;
+	for (int dy = -r; dy <= r; dy++) {
+		int dx = 0;
+		while ((dx + 1) * (dx + 1) + dy * dy <= r * r)
+			dx++;
+		ctl_fill(dst, w, h, stride, format, kx - dx, mid + dy, kx + dx + 1, mid + dy + 1, 255,
+			l.press == CTL_TRACK ? 255 : 230);
+	}
+}
+
 struct hostvideo {
 	bool used;
 	uaecptr task;
@@ -2697,6 +2927,14 @@ struct hostvideo {
 	/* a seek waits for its first frame: the clock stands until then */
 	bool seeking;
 	bool fullscreen; /* on a screen of its own */
+	/* the bar over the video there: shown until ctl_until; the part
+	   pressed (CTL_...), and the place the knob is dragged to */
+	std::chrono::steady_clock::time_point ctl_until;
+	int ctl_press;
+	bool ctl_hidden_press;
+	int ctl_drag_ms;
+	/* how the bar looks in the frame being drawn, and in the last one */
+	struct ctl_look ctl_draw, ctl_drawn;
 	std::chrono::steady_clock::time_point seek_began;
 
 	int stat_shown;
@@ -2875,6 +3113,31 @@ static void render_frame(struct hostvideo *v)
 		clear(v->pixels.data(), w, h, stride, v->format);
 	uae_u8 *at = v->pixels.data() + (size_t)((h - fh) / 2) * stride + (size_t)((w - fw) / 2) * v->bpp;
 	v->source->render(at, fw, fh, stride, v->format);
+	if (v->ctl_draw.on)
+		ctl_draw_bar(v->pixels.data(), w, h, stride, v->format, v->ctl_draw);
+}
+
+/* How the bar looks now: shown on a screen of its own, for a video with a
+   length, a while after the mouse moved, and while the knob is dragged */
+static ctl_look ctl_snapshot(struct hostvideo *v)
+{
+	ctl_look l;
+	int duration = (int)(v->source->duration * 1000);
+	if (!v->fullscreen || duration <= 0 || !v->buffer)
+		return l;
+	if (v->ctl_press != CTL_TRACK && std::chrono::steady_clock::now() >= v->ctl_until)
+		return l;
+	l.on = true;
+	l.paused = v->paused || v->ended;
+	l.press = v->ctl_press;
+	l.duration = duration;
+	if (v->ctl_press == CTL_TRACK) {
+		l.ms = v->ctl_drag_ms;
+	} else {
+		double t = v->played / (resampler_clock() * CYCLE_UNIT) * 1000;
+		l.ms = t > duration ? duration : (int)t;
+	}
+	return l;
 }
 
 static void copy_frame(struct hostvideo *v)
@@ -2943,8 +3206,10 @@ static void catchup(struct hostvideo *v)
 	if (!v->fullscreen)
 		v->win_dropped += lost;
 	if (came) {
-		if (v->buffer && v->bpp)
+		if (v->buffer && v->bpp) {
+			v->ctl_draw = v->ctl_drawn = ctl_snapshot(v);
 			render_start(v);
+		}
 		else
 			v->ready = true;
 		if (v->seeking) {
@@ -2997,6 +3262,15 @@ static void hostvideo_hsync(void)
 		if (v->rstate == RENDER_DONE) {
 			v->rstate = RENDER_IDLE;
 			v->ready = true;
+		}
+		/* the bar changed with no frame coming - paused, at the end, or
+		   between frames: the frame of now again, with the bar as it is */
+		if (v->fullscreen && v->buffer && v->bpp && v->rstate == RENDER_IDLE && !v->ready) {
+			ctl_look l = ctl_snapshot(v);
+			if (l != v->ctl_drawn) {
+				v->ctl_draw = v->ctl_drawn = l;
+				render_start(v);
+			}
 		}
 		if (sounding(v)) {
 			/* also without sound output, so that the sound is used up */
@@ -3136,6 +3410,9 @@ static uae_u32 player_start(int i, uaecptr task, uae_u32 sigmask, video_source *
 	v->ready = v->ended = v->signalled = v->end_told = false;
 	v->seeking = false;
 	v->fullscreen = false;
+	v->ctl_press = CTL_NONE;
+	v->ctl_hidden_press = false;
+	v->ctl_draw = v->ctl_drawn = ctl_look();
 	v->stat_shown = v->stat_time = 0;
 	v->pace_shown = v->pace_dropped = v->win_shown = v->win_dropped = 0;
 	v->pace_since = std::chrono::steady_clock::now();
@@ -3236,6 +3513,29 @@ static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap)
 	return (modes[n].w << 16) | modes[n].h;
 }
 
+/* Goes to ms from the start; on a screen of its own the bar shows where */
+static void player_seek(struct hostvideo *v, uae_u32 ms)
+{
+	double t = ms / 1000.0;
+	render_wait(v);
+	v->rstate = RENDER_IDLE;
+	if (v->source->duration > 0 && t > v->source->duration)
+		t = v->source->duration;
+	v->source->seek(t);
+	v->played = (uae_s64)(t * resampler_clock() * CYCLE_UNIT);
+	v->ready = v->ended = v->signalled = v->end_told = false;
+	v->seeking = true;
+	v->pace_played = -1;
+	v->seek_began = std::chrono::steady_clock::now();
+	v->stat_time = (int)t;
+	v->apos = v->alen = v->missed = 0;
+	if (v->source->audio_rate > 0)
+		resampler_clear(&v->rs);
+	v->quiet = RS_HIST;
+	update_playing();
+	v->ctl_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(CTL_SHOW_MS);
+}
+
 uae_u32 hostvideo_call(TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2, uae_u32 arg3, uae_u32 arg4)
 {
 	if (cmd == HV_CMD_VERSION)
@@ -3297,7 +3597,54 @@ uae_u32 hostvideo_call(TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2
 	}
 	case HV_CMD_FULLSCREEN:
 		v->fullscreen = arg2 != 0;
+		/* the bar shown a while, to tell it is there */
+		v->ctl_press = CTL_NONE;
+		v->ctl_hidden_press = false;
+		v->ctl_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(CTL_SHOW_MS);
+		v->ctl_drawn = ctl_look();
 		return 1;
+	case HV_CMD_CONTROLS: {
+		if (!v->fullscreen || !v->buffer)
+			return HV_CONTROLS_NONE;
+		auto now = std::chrono::steady_clock::now();
+		bool was_on = now < v->ctl_until;
+		v->ctl_until = now + std::chrono::milliseconds(CTL_SHOW_MS);
+		int duration = (int)(v->source->duration * 1000);
+		ctl_place p;
+		ctl_layout(v->target_w, v->target_h, duration, &p);
+		int x = (uae_s16)(arg3 >> 16), y = (uae_s16)arg3;
+		int part = ctl_hit(p, x, y);
+		switch (arg2) {
+		case 0: /* pressed: on the bar while it was hidden, it only shows */
+			v->ctl_hidden_press = !was_on && part != CTL_OUTSIDE;
+			if (v->ctl_hidden_press || (part == CTL_TRACK && duration <= 0))
+				part = CTL_BAR;
+			v->ctl_press = part;
+			if (part == CTL_TRACK)
+				v->ctl_drag_ms = ctl_track_ms(p, x, duration);
+			return HV_CONTROLS_NONE;
+		case 2: /* moved */
+			if (v->ctl_press == CTL_TRACK)
+				v->ctl_drag_ms = ctl_track_ms(p, x, duration);
+			return HV_CONTROLS_NONE;
+		case 1: { /* let go: where it was pressed, if it still is there */
+			int pressed = v->ctl_press;
+			v->ctl_press = CTL_NONE;
+			if (pressed == CTL_TRACK) {
+				player_seek(v, v->ctl_drag_ms);
+				return HV_CONTROLS_SEEKED;
+			}
+			if (pressed != part)
+				return HV_CONTROLS_NONE;
+			if (part == CTL_OUTSIDE || part == CTL_PLAY)
+				return HV_CONTROLS_PAUSE;
+			if (part == CTL_BACK)
+				return HV_CONTROLS_BACK;
+			return HV_CONTROLS_NONE;
+		}
+		}
+		return HV_CONTROLS_NONE;
+	}
 	case HV_CMD_TARGET: {
 		int w = arg3 >> 16, h = arg3 & 0xffff, bpp = format_bpp(arg4);
 		render_wait(v);
@@ -3316,6 +3663,7 @@ uae_u32 hostvideo_call(TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2
 		v->source->resize(w, h);
 		v->win_shown = v->win_dropped = 0;
 		/* the frame of now, for the window to show at once */
+		v->ctl_draw = v->ctl_drawn = ctl_snapshot(v);
 		render(v);
 		v->ready = v->signalled = false;
 		return 1;
@@ -3348,26 +3696,9 @@ uae_u32 hostvideo_call(TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2
 	}
 	case HV_CMD_DURATION:
 		return (uae_u32)(v->source->duration * 1000);
-	case HV_CMD_SEEK: {
-		double t = arg2 / 1000.0;
-		render_wait(v);
-		v->rstate = RENDER_IDLE;
-		if (v->source->duration > 0 && t > v->source->duration)
-			t = v->source->duration;
-		v->source->seek(t);
-		v->played = (uae_s64)(t * resampler_clock() * CYCLE_UNIT);
-		v->ready = v->ended = v->signalled = v->end_told = false;
-		v->seeking = true;
-		v->pace_played = -1;
-		v->seek_began = std::chrono::steady_clock::now();
-		v->stat_time = (int)t;
-		v->apos = v->alen = v->missed = 0;
-		if (v->source->audio_rate > 0)
-			resampler_clear(&v->rs);
-		v->quiet = RS_HIST;
-		update_playing();
+	case HV_CMD_SEEK:
+		player_seek(v, arg2);
 		return 1;
-	}
 	case HV_CMD_POINTER:
 		v->source->pointer((int)arg2, (uae_s16)(arg3 >> 16), (uae_s16)arg3);
 		return 1;
