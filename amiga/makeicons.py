@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Makes the pictures of the icons in ../amigaApps (HostApps and AndroidFloatingApps,
-# by the mark): each icon's 30x30 image in the 8
+# by the mark; the tools of AmigaApps get icons made anew): each icon's 30x30 image in the 8
 # colours of MagicWB (normal and selected), written over the one it has, and after the
 # icon a 46x46 GlowIcon (FORM ICON, which icon.library 44 - OS 3.5 on - shows instead).
 # The rest of an icon - its type, default tool, tool types - stays as it is.
@@ -10,7 +10,7 @@
 # Android for a window of Android, the Amiga's check mark (as Aminet marks software
 # for 68k) for a window of the Amiga.
 #
-# The drawers HostApps and AndroidFloatingApps get icons of their own, made anew.
+# The drawers HostApps, AndroidFloatingApps and AmigaApps get icons of their own, made anew.
 #
 # Usage: python3 makeicons.py [--preview sheet.png] [folder]
 # folder defaults to ../amigaApps; --preview draws the pictures, enlarged, into a
@@ -249,8 +249,11 @@ ICONS = {'AndroidBrowser':('browser','android'),'HostBrowser':('browser','host')
  'AndroidImageView':('picture','android'),'HostImageView':('picture','host'),
  'AndroidAminet':('floppy','android'),'HostAminet':('floppy','host'),
  'AndroidYouTube':('tube','android'),'HostYouTube':('tube','host')}
+# tools that need nothing of uae4arm, in AmigaApps: icons of their own, made anew
+TOOLS = {'DTView':('picture','host')}
 # the drawers they are in, beside them in ../amigaApps
-DRAWERS = {'HostApps':('drawer','host'), 'AndroidFloatingApps':('drawer','android')}
+DRAWERS = {'HostApps':('drawer','host'), 'AndroidFloatingApps':('drawer','android'),
+ 'AmigaApps':('drawer','host')}
 G = 46
 
 def planes(im, depth=3):
@@ -327,6 +330,20 @@ def write(path, pic, mark):
     open(path, 'wb').write(d)
 
 
+def write_tool(path, pic, mark, stack=16384):
+    # a tool's icon made anew: a DiskObject of type WBTOOL, both images, no default tool
+    # or tool types, its stack (the datatypes decode on it), and the GlowIcon
+    pn = render(pic, mark, 30, False); ps = selected(pn, False)
+    gadget = struct.pack('>IhhhhHHHIIIIIHI', 0, 0, 0, 30, 31, 6, 3, 1, 1, 1, 0, 0, 0, 0, 1)
+    d = struct.pack('>HH', 0xE310, 1) + gadget
+    d += struct.pack('>BBIIiiIII', 3, 0, 0, 0, -0x80000000, -0x80000000, 0, 0, stack)
+    for im in (pn, ps):
+        d += struct.pack('>hhhhhIBBI', 0, 0, 30, 30, 3, 1, 7, 0, 0) + planes(im)
+    gn = render(pic, mark, G, True)
+    d += glowform(gn, selected(gn, True))
+    open(path, 'wb').write(d)
+
+
 def write_drawer(path, pic, mark):
     # a drawer's icon made anew: a DiskObject of type WBDRAWER with its DrawerData, both
     # images, no default tool or tool types, the OS 2 drawer flags, and the GlowIcon
@@ -348,11 +365,11 @@ def write_drawer(path, pic, mark):
 
 def preview(path):
     Z = 4; cols = 5; cw = 46*Z*2 + 30; ch = 46*Z + 30 + 30*Z
-    names = list(ICONS) + list(DRAWERS)
+    names = list(ICONS) + list(TOOLS) + list(DRAWERS)
     sheet = Image.new('RGB', (cols*cw, ((len(names)+cols-1)//cols)*ch), MWB[0])
     d = ImageDraw.Draw(sheet)
     for k, name in enumerate(names):
-        pic, mark = ICONS.get(name) or DRAWERS[name]
+        pic, mark = ICONS.get(name) or TOOLS.get(name) or DRAWERS[name]
         x = (k % cols)*cw + 10; y = (k // cols)*ch + 5
         g = render(pic, mark, G, True)
         for j, im in enumerate((g, selected(g, True))):
@@ -373,6 +390,9 @@ if __name__ == '__main__':
     for name, (pic, mark) in ICONS.items():
         sub = 'AndroidFloatingApps' if mark == 'android' else 'HostApps'
         write(os.path.join(folder, sub, name + '.info'), pic, mark)
+        print(name)
+    for name, (pic, mark) in TOOLS.items():
+        write_tool(os.path.join(folder, 'AmigaApps', name + '.info'), pic, mark)
         print(name)
     for name, (pic, mark) in DRAWERS.items():
         write_drawer(os.path.join(folder, name + '.info'), pic, mark)
