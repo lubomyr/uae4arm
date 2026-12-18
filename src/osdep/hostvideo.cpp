@@ -97,8 +97,11 @@ extern "C" void SDL_ANDROID_SetBrowserDownloadDir(const char *path);
                                first, as width << 16 | height; 0 past the last.
                                Sizes of the device's proportions, the
                                Workbench's with HV_MODE_WB in n or when the
-                               device's shape has none */
+                               device's shape has none. With HV_MODE_MAX in
+                               n the largest first, whatever the picture: the
+                               same for every one */
 #define HV_MODE_WB 0x80000000
+#define HV_MODE_MAX 0x40000000
 #define HV_CMD_FULLSCREEN 13 /* handle, 1 on a screen of its own, 0 in a window */
 
 #define HV_CMD_OPENURL 14   /* task, signal mask, the address (Latin-1),
@@ -150,7 +153,7 @@ extern "C" void SDL_ANDROID_SetBrowserDownloadDir(const char *path);
                                x << 16 | y: the bar of a video on a screen
                                of its own; gives back HV_CONTROLS_... */
 
-#define HV_API_VERSION 14    /* HV_CMD_MODE in the device's proportions */
+#define HV_API_VERSION 15    /* HV_CMD_MODE: HV_MODE_MAX */
 
 /* what HV_CMD_CONTROLS gives back: what the tool does after */
 #define HV_CONTROLS_NONE 0
@@ -3460,9 +3463,11 @@ static int64_t video_cap(struct hostvideo *v)
    those that hold the whole picture, the smallest first, then the others,
    the largest first. A mode
    with more pixels than the device shows gives nothing but a shrunk screen,
-   so such a size counts as holding the picture. A cap above 0 leaves out
+   so such a size counts as holding the picture. With largest, whatever the
+   picture, the largest first of those the device shows without shrinking
+   them, then the larger ones, the nearest first. A cap above 0 leaves out
    larger modes, but for the smallest of all, should none be smaller. */
-static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap)
+static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap, bool largest = false)
 {
 	int sw, sh;
 	if (wbw <= 0 || wbh <= 0 || !DisplayModes)
@@ -3494,11 +3499,22 @@ static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap)
 			count++;
 		}
 	}
+	int nw = 0, nh = 0;
+	if (largest)
+		rtg_native_size(&nw, &nh);
 	for (int i = 0; i < count; i++) {
 		for (int j = i + 1; j < count; j++) {
-			bool ibig = modes[i].w >= needw, jbig = modes[j].w >= needw;
-			bool swap = ibig != jbig ? jbig
-				: ibig ? modes[j].w < modes[i].w : modes[j].w > modes[i].w;
+			bool swap;
+			if (largest) {
+				bool ifit = nw <= 0 || (modes[i].w <= nw && modes[i].h <= nh);
+				bool jfit = nw <= 0 || (modes[j].w <= nw && modes[j].h <= nh);
+				swap = ifit != jfit ? jfit
+					: ifit ? modes[j].w > modes[i].w : modes[j].w < modes[i].w;
+			} else {
+				bool ibig = modes[i].w >= needw, jbig = modes[j].w >= needw;
+				swap = ibig != jbig ? jbig
+					: ibig ? modes[j].w < modes[i].w : modes[j].w > modes[i].w;
+			}
 			if (swap) {
 				int t = modes[i].w; modes[i].w = modes[j].w; modes[j].w = t;
 				t = modes[i].h; modes[i].h = modes[j].h; modes[j].h = t;
@@ -3524,7 +3540,8 @@ static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap)
    Workbench's shape gives the screen the look of the Workbench. */
 static uae_u32 mode_of(struct hostvideo *v, uae_u32 arg2, uae_u32 wb)
 {
-	int n = (int)(arg2 & ~HV_MODE_WB);
+	int n = (int)(arg2 & ~(HV_MODE_WB | HV_MODE_MAX));
+	bool largest = (arg2 & HV_MODE_MAX) != 0;
 	int64_t cap = v->source->duration > 0 ? video_cap(v) : 0; /* a video: one with a length */
 	int pw = v->source->width, ph = v->source->height;
 	int refw = wb >> 16, refh = wb & 0xffff;
@@ -3536,7 +3553,7 @@ static uae_u32 mode_of(struct hostvideo *v, uae_u32 arg2, uae_u32 wb)
 			refh = dh;
 		}
 	}
-	return pick_mode(pw, ph, n, refw, refh, cap);
+	return pick_mode(pw, ph, n, refw, refh, cap, largest);
 }
 
 /* Goes to ms from the start; on a screen of its own the bar shows where */
