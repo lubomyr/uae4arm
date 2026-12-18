@@ -20,6 +20,14 @@ m68k-linux-gnu-objcopy -O binary -j .text HostView.o HostView.bin
 python3 hunk.py HostView.bin ../amigaApps/HostApps/HostView
 rm -f HostView.o HostView.bin
 
+# DTView needs nothing of uae4arm: datatypes and Picasso96 on any Amiga with
+# a 68020 or better
+mkdir -p ../amigaApps/AmigaApps
+m68k-linux-gnu-as -m68020 -o DTView.o DTView.s
+m68k-linux-gnu-objcopy -O binary -j .text DTView.o DTView.bin
+python3 hunk.py DTView.bin ../amigaApps/AmigaApps/DTView
+rm -f DTView.o DTView.bin
+
 # Libraries need their ROMTag relocated: linked at 0, with the relocations
 # kept (-q), which hunk.py turns into a HUNK_RELOC32
 mkdir -p ../amigaApps/Libs/MHI
