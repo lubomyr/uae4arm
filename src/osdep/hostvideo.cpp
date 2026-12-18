@@ -94,7 +94,11 @@ extern "C" void SDL_ANDROID_SetBrowserDownloadDir(const char *path);
 
 #define HV_CMD_MODE 12      /* handle, n, width << 16 | height of the Workbench:
                                the n-th size for a screen of its own, best
-                               first, as width << 16 | height; 0 past the last */
+                               first, as width << 16 | height; 0 past the last.
+                               Sizes of the device's proportions, the
+                               Workbench's with HV_MODE_WB in n or when the
+                               device's shape has none */
+#define HV_MODE_WB 0x80000000
 #define HV_CMD_FULLSCREEN 13 /* handle, 1 on a screen of its own, 0 in a window */
 
 #define HV_CMD_OPENURL 14   /* task, signal mask, the address (Latin-1),
@@ -146,7 +150,7 @@ extern "C" void SDL_ANDROID_SetBrowserDownloadDir(const char *path);
                                x << 16 | y: the bar of a video on a screen
                                of its own; gives back HV_CONTROLS_... */
 
-#define HV_API_VERSION 13    /* the bar over a video on a screen of its own */
+#define HV_API_VERSION 14    /* HV_CMD_MODE in the device's proportions */
 
 /* what HV_CMD_CONTROLS gives back: what the tool does after */
 #define HV_CONTROLS_NONE 0
@@ -3451,9 +3455,10 @@ static int64_t video_cap(struct hostvideo *v)
 }
 
 /* The n-th size of RTG mode for showing a picture of pw x ph on a screen of
-   its own. Only sizes of the Workbench's proportions, which it has itself
-   among them: they are shown the way it is. First those that hold the whole
-   picture, the smallest first, then the others, the largest first. A mode
+   its own. Only sizes of the proportions of wbw x wbh - the Workbench's,
+   which it has itself among them, or the device's (see mode_of()). First
+   those that hold the whole picture, the smallest first, then the others,
+   the largest first. A mode
    with more pixels than the device shows gives nothing but a shrunk screen,
    so such a size counts as holding the picture. A cap above 0 leaves out
    larger modes, but for the smallest of all, should none be smaller. */
@@ -3513,6 +3518,27 @@ static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap)
 	return (modes[n].w << 16) | modes[n].h;
 }
 
+/* HV_CMD_MODE: the sizes of the shape of the screen the emulation is shown
+   on - a picture filling a screen of its own fills the device - or of the
+   Workbench's when asked or when that shape has none, as on the PC. The
+   Workbench's shape gives the screen the look of the Workbench. */
+static uae_u32 mode_of(struct hostvideo *v, uae_u32 arg2, uae_u32 wb)
+{
+	int n = (int)(arg2 & ~HV_MODE_WB);
+	int64_t cap = v->source->duration > 0 ? video_cap(v) : 0; /* a video: one with a length */
+	int pw = v->source->width, ph = v->source->height;
+	int refw = wb >> 16, refh = wb & 0xffff;
+	if (!(arg2 & HV_MODE_WB)) {
+		int dw, dh;
+		rtg_device_shape(&dw, &dh);
+		if (dw > 0 && dh > 0 && pick_mode(pw, ph, 0, dw, dh, cap)) {
+			refw = dw;
+			refh = dh;
+		}
+	}
+	return pick_mode(pw, ph, n, refw, refh, cap);
+}
+
 /* Goes to ms from the start; on a screen of its own the bar shows where */
 static void player_seek(struct hostvideo *v, uae_u32 ms)
 {
@@ -3565,8 +3591,7 @@ uae_u32 hostvideo_call(TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2
 		return (v->source->width << 16) | v->source->height;
 	case HV_CMD_MODE:
 		/* a video is one with a length */
-		return pick_mode(v->source->width, v->source->height, (int)arg2, arg3 >> 16, arg3 & 0xffff,
-			v->source->duration > 0 ? video_cap(v) : 0);
+		return mode_of(v, arg2, arg3);
 	case HV_CMD_PACE: {
 		auto now = std::chrono::steady_clock::now();
 		double real = std::chrono::duration<double>(now - v->pace_since).count();

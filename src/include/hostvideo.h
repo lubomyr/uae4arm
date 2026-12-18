@@ -23,6 +23,10 @@ extern void rtg_shown_shape(int w, int h, int *shown_w, int *shown_h);
    two; 0 x 0 when not known (pandora_gfx.cpp) */
 extern void rtg_native_size(int *w, int *h);
 extern void rtg_native_size_max(int *w, int *h);
+/* the shape of the screen the emulation is shown on now - the external
+   monitor's or the device's, turned as it is held; 0 x 0 when not known
+   (pandora_gfx.cpp) */
+extern void rtg_device_shape(int *w, int *h);
 extern uae_u32 hostvideo_call(struct TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2, uae_u32 arg3, uae_u32 arg4);
 
 #endif /* UAE_HOSTVIDEO_H */

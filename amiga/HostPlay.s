@@ -6,13 +6,15 @@
 |            its drawer, by name. A button with four corners in the title
 |            bar, left of the zoom gadget, the key F, or the
 |            parameter FULLSCREEN show the picture on a screen of its own:
-|            an RTG mode near its size in the proportions of the Workbench,
-|            the emulator keeping its shape. There the left button goes to
+|            an RTG mode near its size in the proportions of the device's
+|            screen - of the Workbench with the parameter USEWBASPECTRATIO
+|            or when the device's have no modes - the emulator keeping its
+|            shape. There the left button goes to
 |            the picture before on the left half of the screen, to the next
 |            on the right half; the right button or Esc go back to the
 |            window, or end it after FULLSCREEN, and F changes over.
 |
-| Usage: HostPlay [<file>] [FULLSCREEN]
+| Usage: HostPlay [<file>] [FULLSCREEN] [USEWBASPECTRATIO]
 | Without a file - from the Shell, or started from its icon - it asks for one
 | with the file requester of asl.library. Set as the default tool of a
 | video's icon, a double click on the video plays it. A file of a folder
@@ -30,8 +32,8 @@
 |
 | The button with a box in the title bar, left of the zoom gadget, the key F
 | or the parameter FULLSCREEN show the video on a screen of its own, an RTG
-| mode near its size in the proportions of the Workbench, as HostView does
-| it. There the emulator draws a bar over the bottom of the video while the
+| mode near its size in the proportions of the device's screen, or of the
+| Workbench with USEWBASPECTRATIO, as HostView does it. There the emulator draws a bar over the bottom of the video while the
 | mouse moves, and two seconds after, as HostBrowser its buttons: a button
 | that pauses and plays on, the time, a slider to drag or click on, and a
 | button back to the window; the tool hands it the mouse, and it tells what
@@ -167,7 +169,8 @@
 	.set	PACETICKS, 192		| HostPlay: IntuiTicks since the frames were
 	.set	PACEWAIT, 196		| counted; the first count after a screen
 	.set	MOUSEXY, 200		| of the message: im_MouseX << 16 | im_MouseY
-	.set	VARSIZE, 204		| opened, which is left alone
+	.set	WBASPECT, 204		| the parameter USEWBASPECTRATIO: bit 31 of
+	.set	VARSIZE, 208		| HV_CMD_MODE's size, else 0
 | HostView's buttons for the pictures after and before take the places of
 | the slider and the play button; the image of the play button is the
 | arrow of the one after
@@ -317,7 +320,7 @@ nameend:
 	clr.b	(%a2)
 	cmpa.l	%a1,%a2
 	beq.w	askfirst
-| Any order: the file, and FULLSCREEN
+| Any order: the file, FULLSCREEN and USEWBASPECTRATIO
 	tst.l	%d3
 	beq.s	1f
 	addq.l	#1,%a2
@@ -327,7 +330,13 @@ nameend:
 	lea	vars(%pc),%a0
 	move.l	#1,STARTFULL(%a0)
 	bra.w	shellargs
-2:
+2:	lea	wbaspectword(%pc),%a0
+	bsr.w	isword
+	bne.s	3f
+	lea	vars(%pc),%a0
+	move.l	#0x80000000,WBASPECT(%a0)
+	bra.w	shellargs
+3:
 	lea	vars(%pc),%a0
 	move.l	%a1,NAME(%a0)
 	cmp.b	#'?',(%a1)		| "HostPlay ?"
@@ -1252,7 +1261,11 @@ fullon:
 fullon_next:
 	moveq	#12,%d0			| HV_CMD_MODE
 	move.l	%d5,%d1
+	move.l	%d2,-(%sp)
+	lea	vars(%pc),%a0
+	or.l	WBASPECT(%a0),%d2	| the Workbench's proportions, if asked
 	bsr.w	callhost
+	move.l	(%sp)+,%d2
 	move.l	%d0,%d4
 	beq.w	fullon_no
 	bsr.w	findmode
@@ -1369,7 +1382,7 @@ fullsmaller:
 	lea	vars(%pc),%a2
 	moveq	#12,%d0			| HV_CMD_MODE: the first
 	move.l	%d5,%d1
-	moveq	#0,%d2
+	move.l	WBASPECT(%a2),%d2
 	movea.l	SCREEN(%a2),%a0
 	move.w	12(%a0),%d3		| sc_Width
 	swap	%d3
@@ -1490,8 +1503,10 @@ openfull:
 
 | Z set if the name at %a1 is the word FULLSCREEN, in any case
 isfullword:
-	move.l	%a1,-(%sp)
 	lea	fullword(%pc),%a0
+| or the word at %a0, in capitals
+isword:
+	move.l	%a1,-(%sp)
 1:	move.b	(%a1)+,%d0
 	cmp.b	#'a',%d0
 	bcs.s	2f
@@ -2649,6 +2664,7 @@ intuiname:	.asciz	"intuition.library"
 aslname:	.asciz	"asl.library"
 gfxname:	.asciz	"graphics.library"
 fullword:	.asciz	"FULLSCREEN"
+wbaspectword:	.asciz	"USEWBASPECTRATIO"
 p96name:	.asciz	"Picasso96API.library"
 sysiclass:	.asciz	"sysiclass"
 propclass:	.asciz	"propgclass"
@@ -2662,7 +2678,7 @@ colon:		.asciz	": "
 okgadget:	.asciz	"Ok"
 	.ifdef	HOSTVIEW
 pattern:	.asciz	"#?.(jpg|jpeg|png|gif|webp|bmp|heic|heif|avif|iff|ilbm|lbm|ham)"
-msg_usage:	.ascii	"Usage: HostView [<file>] [FULLSCREEN]\n"
+msg_usage:	.ascii	"Usage: HostView [<file>] [FULLSCREEN] [USEWBASPECTRATIO]\n"
 		.ascii	"Shows a picture in a window, decoded by uae4arm; without a\n"
 		.ascii	"file it asks for one. In the bottom border: the pictures\n"
 		.ascii	"before and after it in its drawer, full screen, another\n"
@@ -2670,14 +2686,15 @@ msg_usage:	.ascii	"Usage: HostView [<file>] [FULLSCREEN]\n"
 		.ascii	"one before, F: full screen and back. There the left button\n"
 		.ascii	"goes back on the left half, on on the right half; the right\n"
 		.ascii	"button or Esc back to the window. FULLSCREEN starts there,\n"
-		.ascii	"and they end it then. In\n"
+		.ascii	"and they end it then. The screen has the device's shape,\n"
+		.ascii	"the Workbench's with USEWBASPECTRATIO. In\n"
 		.ascii	"the window Esc ends it. A file the host cannot\n"
 		.ascii	"reach, such as one inside a hardfile, goes over to it first;\n"
 		.asciz	"Ctrl-C stops that.\n"
 msg_cannot:	.asciz	"uae4arm cannot show this file\n"
 	.else
 pattern:	.asciz	"#?.(mp4|m4v|mkv|webm|avi|mov|mpg|mpeg|ts|wmv|flv|3gp|ogv)"
-msg_usage:	.ascii	"Usage: HostPlay [<file>] [FULLSCREEN]\n"
+msg_usage:	.ascii	"Usage: HostPlay [<file>] [FULLSCREEN] [USEWBASPECTRATIO]\n"
 		.ascii	"Plays a video in a window, decoded by uae4arm; without a file\n"
 		.ascii	"it asks for one. In the bottom border: where the video is,\n"
 		.ascii	"play and pause, another file. Space pauses, Esc ends it.\n"
@@ -2685,6 +2702,8 @@ msg_usage:	.ascii	"Usage: HostPlay [<file>] [FULLSCREEN]\n"
 		.ascii	"There the mouse shows a bar: pause, where the video is, and\n"
 		.ascii	"back; a click elsewhere or space pauses, the right button or\n"
 		.ascii	"Esc go back; FULLSCREEN starts there, and they end it.\n"
+		.ascii	"The screen has the device's shape, the Workbench's with\n"
+		.ascii	"USEWBASPECTRATIO.\n"
 		.ascii	"Cursor left and right: 10 seconds, up and down: a minute.\n"
 		.ascii	"A file the host cannot reach, such as one inside a hardfile,\n"
 		.asciz	"goes over to it first; Ctrl-C stops that.\n"

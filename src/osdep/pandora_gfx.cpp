@@ -663,6 +663,19 @@ void rtg_native_size(int *w, int *h)
     device_native_size(w, h);
 }
 
+// That size turned the way the screen is held now: the modes of a device held
+// upright are there only with "Portrait RTG modes"
+void rtg_device_shape(int *w, int *h)
+{
+  int sw, sh;
+
+  rtg_native_size(w, h);
+  onscreen_screen_size(&sw, &sh);
+  if (sw > 0 && sh > sw) {
+    int t = *w; *w = *h; *h = t;
+  }
+}
+
 // The largest of them, the device's and a monitor's, whichever is in use
 void rtg_native_size_max(int *w, int *h)
 {
@@ -691,6 +704,11 @@ void rtg_native_size(int *w, int *h)
 }
 
 void rtg_native_size_max(int *w, int *h)
+{
+  *w = *h = 0;
+}
+
+void rtg_device_shape(int *w, int *h)
 {
   *w = *h = 0;
 }
