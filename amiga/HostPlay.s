@@ -1164,8 +1164,10 @@ newfile_open:
 	lea	vars(%pc),%a2
 	clr.l	ATEND(%a2)
 	tst.l	FULLSCR(%a2)		| the window waits until it is back
-	bne.s	1f
-	bsr.w	fitwindow
+	beq.s	2f
+	bsr.w	fullsmaller		| the mode for this one, if it is another
+	bra.s	1f
+2:	bsr.w	fitwindow
 	.ifndef	HOSTVIEW
 	bsr.w	newslider
 	.endif
@@ -1374,9 +1376,13 @@ pacecheck:
 	bsr.s	fullsmaller
 9:	movem.l	(%sp)+,%d2-%d4/%a2
 	rts
+	.endif
 
 | The screen of its own again, in the mode the emulator names now, if that
-| is another; back in the window if none opens
+| is another: after a video did not keep up, or for another file; back in
+| the window if none opens. The new one opens behind the old, comes to the
+| front drawn, and only then the old one closes: the Workbench is not seen
+| in between.
 fullsmaller:
 	movem.l	%d2-%d4/%a2/%a6,-(%sp)
 	lea	vars(%pc),%a2
@@ -1394,15 +1400,31 @@ fullsmaller:
 	move.w	HEIGHT+2(%a2),%d1
 	cmp.l	%d1,%d0			| the same: it stays
 	beq.s	9f
-	bsr.w	closefull
+	move.l	%a3,-(%sp)		| the old window
+	move.l	FULLSCR(%a2),-(%sp)	| and screen, open until the new one is
+	movea.l	WBWIN(%a2),%a3		| as fullon finds it from the window
+	clr.l	FULLSCR(%a2)
+	lea	scrbehind(%pc),%a0
+	move.l	#1,(%a0)
 	bsr.w	fullon
+	lea	scrbehind(%pc),%a0
+	clr.l	(%a0)
 	lea	vars(%pc),%a2
+	movea.l	INTUITIONBASE(%a2),%a6
+	move.l	FULLSCR(%a2),%d0
+	beq.s	1f
+	movea.l	%d0,%a0
+	jsr	-252(%a6)		| ScreenToFront
+1:	movea.l	4(%sp),%a0
+	jsr	-72(%a6)		| CloseWindow
+	movea.l	(%sp)+,%a0
+	addq.l	#4,%sp
+	jsr	-66(%a6)		| CloseScreen
 	tst.l	FULLSCR(%a2)
 	bne.s	9f
 	bsr.w	towindow
 9:	movem.l	(%sp)+,%d2-%d4/%a2/%a6
 	rts
-	.endif
 
 | Closes the window and screen of its own; %a3 the one on Workbench again
 closefull:
@@ -2598,6 +2620,8 @@ fullscrtags:	.long	0x80000032, 0	| SA_DisplayID
 		.long	0x8000002D, 0x000F	| SA_Type: CUSTOMSCREEN
 		.long	0x80000036, 0	| SA_ShowTitle
 		.long	0x80000038, 1	| SA_Quiet
+		.long	0x80000037	| SA_Behind: for fullsmaller
+scrbehind:	.long	0
 		.long	0		| TAG_DONE
 fullwintags:	.long	0x80000066, 0	| WA_Width
 		.long	0x80000067, 0	| WA_Height
