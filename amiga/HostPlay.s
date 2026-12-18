@@ -6,17 +6,20 @@
 |            its drawer, by name. A button with four corners in the title
 |            bar, left of the zoom gadget, the key F, or the
 |            parameter FULLSCREEN show the picture on a screen of its own:
-|            an RTG mode near its size in the proportions of the device's
-|            screen - of the Workbench with the parameter USEWBASPECTRATIO
-|            or when the device's have no modes - the emulator keeping its
-|            shape. USEMAXMODE: the largest of those modes the device
-|            shows whole, the same for every picture, no change of mode
-|            between them. There the left button goes to
+|            the largest RTG mode the device shows whole, in the
+|            proportions of the device's screen - of the Workbench with
+|            the parameter USEWBASPECTRATIO or when the device's have no
+|            modes - the emulator keeping its shape. The same for every
+|            picture: no change of mode between them, which is quick.
+|            USEAUTOMODE: a mode near the size of each picture, as
+|            HostPlay does it (and HostPlay with USEMAXMODE as HostView).
+|            There the left button goes to
 |            the picture before on the left half of the screen, to the next
 |            on the right half; the right button or Esc go back to the
 |            window, or end it after FULLSCREEN, and F changes over.
 |
 | Usage: HostPlay [<file>] [FULLSCREEN] [USEWBASPECTRATIO] [USEMAXMODE]
+|        HostView [<file>] [FULLSCREEN] [USEWBASPECTRATIO] [USEAUTOMODE]
 | Without a file - from the Shell, or started from its icon - it asks for one
 | with the file requester of asl.library. Set as the default tool of a
 | video's icon, a double click on the video plays it. A file of a folder
@@ -172,7 +175,8 @@
 	.set	PACEWAIT, 196		| counted; the first count after a screen
 	.set	MOUSEXY, 200		| of the message: im_MouseX << 16 | im_MouseY
 	.set	WBASPECT, 204		| bits for HV_CMD_MODE's size: 31 with the
-	.set	VARSIZE, 208		| parameter USEWBASPECTRATIO, 30 USEMAXMODE
+	.set	VARSIZE, 208		| parameter USEWBASPECTRATIO, 30 the largest
+| mode - HostView's default, HostPlay's with USEMAXMODE, not with USEAUTOMODE
 | HostView's buttons for the pictures after and before take the places of
 | the slider and the play button; the image of the play button is the
 | arrow of the one after
@@ -201,6 +205,9 @@ _start:
 	lea	vars(%pc),%a0
 	move.l	#-1,SIGBIT(%a0)
 	move.l	#-1,CLICKED(%a0)
+	.ifdef	HOSTVIEW
+	move.l	#0x40000000,WBASPECT(%a0)	| the largest mode
+	.endif
 
 | From Workbench there is no CLI, and a WBStartup message to take and give back
 	movea.l	4,%a6
@@ -322,7 +329,8 @@ nameend:
 	clr.b	(%a2)
 	cmpa.l	%a1,%a2
 	beq.w	askfirst
-| Any order: the file, FULLSCREEN, USEWBASPECTRATIO and USEMAXMODE
+| Any order: the file, FULLSCREEN, USEWBASPECTRATIO, USEMAXMODE and
+| USEAUTOMODE
 	tst.l	%d3
 	beq.s	1f
 	addq.l	#1,%a2
@@ -344,7 +352,13 @@ nameend:
 	lea	vars(%pc),%a0
 	or.l	#0x40000000,WBASPECT(%a0)
 	bra.w	shellargs
-4:
+4:	lea	automodeword(%pc),%a0
+	bsr.w	isword
+	bne.s	5f
+	lea	vars(%pc),%a0
+	and.l	#~0x40000000,WBASPECT(%a0)
+	bra.w	shellargs
+5:
 	lea	vars(%pc),%a0
 	move.l	%a1,NAME(%a0)
 	cmp.b	#'?',(%a1)		| "HostPlay ?"
@@ -2698,6 +2712,7 @@ gfxname:	.asciz	"graphics.library"
 fullword:	.asciz	"FULLSCREEN"
 wbaspectword:	.asciz	"USEWBASPECTRATIO"
 maxmodeword:	.asciz	"USEMAXMODE"
+automodeword:	.asciz	"USEAUTOMODE"
 p96name:	.asciz	"Picasso96API.library"
 sysiclass:	.asciz	"sysiclass"
 propclass:	.asciz	"propgclass"
@@ -2712,7 +2727,7 @@ okgadget:	.asciz	"Ok"
 	.ifdef	HOSTVIEW
 pattern:	.asciz	"#?.(jpg|jpeg|png|gif|webp|bmp|heic|heif|avif|iff|ilbm|lbm|ham)"
 msg_usage:	.ascii	"Usage: HostView [<file>] [FULLSCREEN] [USEWBASPECTRATIO]\n"
-		.ascii	"                [USEMAXMODE]\n"
+		.ascii	"                [USEAUTOMODE]\n"
 		.ascii	"Shows a picture in a window, decoded by uae4arm; without a\n"
 		.ascii	"file it asks for one. In the bottom border: the pictures\n"
 		.ascii	"before and after it in its drawer, full screen, another\n"
@@ -2721,8 +2736,9 @@ msg_usage:	.ascii	"Usage: HostView [<file>] [FULLSCREEN] [USEWBASPECTRATIO]\n"
 		.ascii	"goes back on the left half, on on the right half; the right\n"
 		.ascii	"button or Esc back to the window. FULLSCREEN starts there,\n"
 		.ascii	"and they end it then. The screen has the device's shape,\n"
-		.ascii	"the Workbench's with USEWBASPECTRATIO; USEMAXMODE: the\n"
-		.ascii	"largest mode for every picture. In\n"
+		.ascii	"the Workbench's with USEWBASPECTRATIO, in the largest mode\n"
+		.ascii	"for every picture; USEAUTOMODE: a mode near the size of\n"
+		.ascii	"each. In\n"
 		.ascii	"the window Esc ends it. A file the host cannot\n"
 		.ascii	"reach, such as one inside a hardfile, goes over to it first;\n"
 		.asciz	"Ctrl-C stops that.\n"
