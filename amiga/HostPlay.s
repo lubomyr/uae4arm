@@ -9,7 +9,8 @@
 |            the largest RTG mode the device shows whole, in the
 |            proportions of the device's screen - of the Workbench with
 |            the parameter USEWBASPECTRATIO or when the device's have no
-|            modes - the emulator keeping its shape. The same for every
+|            modes - the emulator keeping its shape. When the device is
+|            turned the mode follows. The same for every
 |            picture: no change of mode between them, which is quick.
 |            USEAUTOMODE: a mode near the size of each picture, as
 |            HostPlay does it (and HostPlay with USEMAXMODE as HostView).
@@ -175,7 +176,10 @@
 	.set	PACEWAIT, 196		| counted; the first count after a screen
 	.set	MOUSEXY, 200		| of the message: im_MouseX << 16 | im_MouseY
 	.set	WBASPECT, 204		| bits for HV_CMD_MODE's size: 31 with the
-	.set	VARSIZE, 208		| parameter USEWBASPECTRATIO, 30 the largest
+					| parameter USEWBASPECTRATIO, 30 the largest
+	.set	HELD, 208		| the device's shape as the screen of its own
+	.set	VARSIZE, 212		| was opened for, 0 when not known
+	.set	HV_DEVICE, 31		| that shape, turned as the device is held
 | mode - HostView's default, HostPlay's with USEMAXMODE, not with USEAUTOMODE
 | HostView's buttons for the pictures after and before take the places of
 | the slider and the play button; the image of the play button is the
@@ -626,13 +630,17 @@ notplay:
 	bmi.w	badformat
 	bra.w	msgloop
 notup:
+	cmp.l	#IDCMP_INTUITICKS,%d2	| on the screen of its own: was the device
+	bne.s	nottick			| turned, does a video keep up?
+	bsr.w	lookturned
 	.ifndef	HOSTVIEW
-	cmp.l	#IDCMP_INTUITICKS,%d2	| on the screen of its own: does it keep
-	bne.s	1f			| up?
 	bsr.w	pacecheck
+	.endif
 	bra.w	msgloop
+nottick:
+	.ifndef	HOSTVIEW
 | The cursor keys: ten seconds back and on, up and down a minute
-1:	cmp.l	#IDCMP_RAWKEY,%d2
+	cmp.l	#IDCMP_RAWKEY,%d2
 	bne.s	1f
 	moveq	#-10,%d0
 	cmp.w	#0x4F,%d3		| left
@@ -1277,7 +1285,9 @@ fullon:
 	jsr	-552(%a6)		| OpenLibrary
 	move.l	%d0,GFXBASE(%a2)
 	beq.w	fullon_no
-1:	moveq	#0,%d2			| which size
+1:	bsr.w	deviceshape
+	move.l	%d0,HELD(%a2)
+	moveq	#0,%d2			| which size
 	movea.l	SCREEN(%a2),%a0
 	move.w	12(%a0),%d3		| sc_Width
 	swap	%d3
@@ -1395,13 +1405,46 @@ pacecheck:
 	moveq	#0,%d3
 	moveq	#0,%d4
 	bsr.w	callhost
-	bsr.s	fullsmaller
+	bsr.w	fullsmaller
 9:	movem.l	(%sp)+,%d2-%d4/%a2
 	rts
 	.endif
 
+| The shape of the device as it is held now, width << 16 | height; 0 when the
+| emulator does not know it: an older one, or on the PC
+deviceshape:
+	movem.l	%d1-%d4/%a0-%a1,-(%sp)
+	moveq	#HV_DEVICE,%d0
+	moveq	#0,%d1
+	moveq	#0,%d2
+	moveq	#0,%d3
+	moveq	#0,%d4
+	bsr.w	callhost
+	movem.l	(%sp)+,%d1-%d4/%a0-%a1
+	rts
+
+| An IntuiTick on the screen of its own: once the device was turned, the mode
+| for how it is held now
+lookturned:
+	move.l	%a2,-(%sp)
+	lea	vars(%pc),%a2
+	tst.l	FULLSCR(%a2)
+	beq.s	9f
+	tst.l	HELD(%a2)
+	beq.s	9f
+	bsr.s	deviceshape
+	tst.l	%d0
+	beq.s	9f
+	cmp.l	HELD(%a2),%d0
+	beq.s	9f
+	move.l	%d0,HELD(%a2)
+	bsr.s	fullsmaller
+9:	movea.l	(%sp)+,%a2
+	rts
+
 | The screen of its own again, in the mode the emulator names now, if that
-| is another: after a video did not keep up, or for another file; back in
+| is another: after a video did not keep up, for another file, or when the
+| device was turned; back in
 | the window if none opens. The new one opens behind the old, comes to the
 | front drawn, and only then the old one closes: the Workbench is not seen
 | in between.

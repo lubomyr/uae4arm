@@ -3502,9 +3502,15 @@ static uae_u32 pick_mode(int pw, int ph, int n, int wbw, int wbh, int64_t cap, b
 			count++;
 		}
 	}
+	/* what the device shows whole, as it is held; its own size comes rounded
+	   to 16 across, upright that is a few pixels over */
 	int nw = 0, nh = 0;
 	if (largest)
-		rtg_native_size(&nw, &nh);
+		rtg_device_shape(&nw, &nh);
+	if (nw > 0) {
+		nw += 15;
+		nh += 15;
+	}
 	for (int i = 0; i < count; i++) {
 		for (int j = i + 1; j < count; j++) {
 			bool swap;
