@@ -669,6 +669,9 @@ loadpic:
 	movea.l	%d3,%a0
 	movea.l	28(%a0),%a0		| dtn_Header
 	move.l	16(%a0),%d4		| dth_GroupID
+	movea.l	(%a0),%a0		| dth_Name: what DEVS:DataTypes calls it,
+	lea	newdtname(%pc),%a1	| the picture's once it is read
+	bsr.w	copydtname
 	movea.l	DTBASE(%a2),%a6
 	movea.l	%d3,%a0
 	jsr	-42(%a6)		| ReleaseDataType
@@ -760,6 +763,9 @@ loadpic:
 1:	move.l	%d4,PIXELS(%a2)
 	move.l	%d2,PICW(%a2)
 	move.l	%d3,PICH(%a2)
+	lea	newdtname(%pc),%a0
+	lea	picdtname(%pc),%a1
+	bsr.w	copydtname
 	moveq	#1,%d0
 	bra.s	load_end
 load_dispose:
@@ -1561,7 +1567,19 @@ fitsize:
 2:	movem.l	(%sp)+,%d3-%d4/%a2
 	rts
 
-| The title: the file's name and the picture's size, in titlebuf
+| Copies the name at %a0, NULL for none, to the DTNAMESIZE bytes at %a1
+copydtname:
+	clr.b	(%a1)
+	move.l	%a0,%d0
+	beq.s	2f
+	moveq	#DTNAMESIZE-2,%d0
+1:	move.b	(%a0)+,(%a1)+
+	dbeq	%d0,1b
+	clr.b	-(%a1)
+2:	rts
+
+| The title: the file's name, the picture's size and the name of the datatype
+| that read it, in titlebuf
 maketitle:
 	movem.l	%d2/%a2/%a6,-(%sp)
 	lea	vars(%pc),%a2
@@ -1570,7 +1588,7 @@ maketitle:
 	jsr	-870(%a6)		| FilePart
 	movea.l	%d0,%a1
 	lea	titlebuf(%pc),%a0
-	move.w	#TITLESIZE-32-1,%d0
+	move.w	#TITLESIZE-32-DTNAMESIZE-1,%d0
 1:	move.b	(%a1)+,(%a0)+
 	dbeq	%d0,1b
 	move.b	#' ',-1(%a0)
@@ -1581,7 +1599,15 @@ maketitle:
 	move.l	PICH(%a2),%d0
 	bsr.s	putdec
 	move.b	#')',(%a0)+
-	clr.b	(%a0)
+	lea	picdtname(%pc),%a1
+	tst.b	(%a1)
+	beq.s	3f
+	move.b	#' ',(%a0)+
+	move.b	#'(',(%a0)+
+2:	move.b	(%a1)+,(%a0)+
+	bne.s	2b
+	move.b	#')',-1(%a0)
+3:	clr.b	(%a0)
 	movem.l	(%sp)+,%d2/%a2/%a6
 	rts
 
@@ -2183,6 +2209,9 @@ fib:		.space	260		| struct FileInfoBlock
 drawerbuf:	.space	PATHSIZE
 	.set	TITLESIZE, 256
 titlebuf:	.space	TITLESIZE
+	.set	DTNAMESIZE, 40
+picdtname:	.space	DTNAMESIZE	| of the picture shown
+newdtname:	.space	DTNAMESIZE	| and of the one being read
 linebuf:	.space	48
 
 dosname:	.asciz	"dos.library"
