@@ -722,6 +722,34 @@ extern void sync_mouse_position(void);
 static int opened_screen_w = 0, opened_screen_h = 0;
 #endif
 
+#ifdef ANDROIDSDL
+// SDL_SetVideoMode() for any size. SDL refuses one larger than the first of its
+// list, which is the screen as it was held at the start (and grows when it is
+// turned), though the driver scales whatever size it is given. Started upright
+// on a screen 2136 wide, the RTG mode of its own size, 2144x3200 as the width
+// comes rounded to 16, was refused, and the emulation ran on without a screen.
+static SDL_Surface *set_video_mode(int w, int h, Uint32 flags)
+{
+  SDL_Rect **modes = SDL_ListModes(NULL, flags);
+  SDL_Rect *largest = modes && modes != (SDL_Rect **)-1 ? modes[0] : NULL;
+  SDL_Rect before;
+
+  if (largest) {
+    before = *largest;
+    if (largest->w < w)
+      largest->w = w;
+    if (largest->h < h)
+      largest->h = h;
+  }
+  SDL_Surface *s = SDL_SetVideoMode(w, h, 16, flags);
+  if (largest)
+    *largest = before; // the list of RTG modes is made from it too
+  if (!s)
+    write_log("Cannot set the video mode %dx%d: %s\n", w, h, SDL_GetError());
+  return s;
+}
+#endif
+
 static void open_screen(struct uae_prefs *p)
 {
   char layersize[20];
@@ -763,7 +791,7 @@ static void open_screen(struct uae_prefs *p)
     if(prSDLScreen == NULL || prSDLScreen->w != p->gfx_monitor.gfx_size.width || prSDLScreen->h != p->gfx_monitor.gfx_size.height << p->gfx_vresolution)
     {
 #ifdef ANDROIDSDL
-  	  prSDLScreen = SDL_SetVideoMode(p->gfx_monitor.gfx_size.width, p->gfx_monitor.gfx_size.height << p->gfx_vresolution, 16, SDL_SWSURFACE);
+  	  prSDLScreen = set_video_mode(p->gfx_monitor.gfx_size.width, p->gfx_monitor.gfx_size.height << p->gfx_vresolution, SDL_SWSURFACE);
 #else
   	  prSDLScreen = SDL_SetVideoMode(p->gfx_monitor.gfx_size.width, p->gfx_monitor.gfx_size.height << p->gfx_vresolution, 16, SDL_SWSURFACE|SDL_DOUBLEBUF);
 #endif
@@ -773,7 +801,7 @@ static void open_screen(struct uae_prefs *p)
   {
     if(picasso_vidinfo.width != 0 && picasso_vidinfo.height != 0)
 #ifdef ANDROIDSDL
-  	    prSDLScreen = SDL_SetVideoMode(picasso_vidinfo.width, picasso_vidinfo.height, 16, SDL_SWSURFACE|SDL_FULLSCREEN);
+  	    prSDLScreen = set_video_mode(picasso_vidinfo.width, picasso_vidinfo.height, SDL_SWSURFACE|SDL_FULLSCREEN);
 #elif defined(LINUX_HOST)
   	    prSDLScreen = SDL_SetVideoMode(picasso_vidinfo.width, picasso_vidinfo.height, 16, SDL_SWSURFACE);
 #else
