@@ -1,6 +1,6 @@
 | DTView - shows a picture in a window on an RTG Workbench, read by the
 | Amiga's own datatypes: whatever datatypes are installed (ILBM, JPEG, PNG,
-| GIF, BMP, ...). Nothing of uae4arm: it runs on any Amiga with OS 3.0 or
+| GIF, BMP, ...). It needs nothing of uae4arm: it runs on any Amiga with OS 3.0 or
 | later, a 68020 or better, Picasso96 and picture.datatype 43 or later
 | (OS 3.5 and up, or a V43 one put in), the Workbench screen RTG with 16 or
 | 32 bits.
@@ -11,8 +11,11 @@
 | title bar, left of the zoom gadget, the key F, or the parameter
 | FULLSCREEN show the picture on a screen of its own, in the largest RTG
 | mode of the Workbench's proportions - the same for every picture, so
-| going from one to the next is quick. With USEAUTOMODE each picture gets an RTG mode of the Workbench's
-| proportions near its size instead. There the left button goes to the
+| going from one to the next is quick. On uae4arm the proportions are those
+| of the device (or the monitor) as it is held, also when it
+| is turned, so that the picture fills it. With
+| USEAUTOMODE each picture gets an RTG mode of those proportions near its
+| size. There the left button goes to the
 | picture before on the left half of the screen, to the next on the right
 | half; the right button or Esc go back to the window, or end it after
 | FULLSCREEN, and F changes over.
@@ -57,6 +60,7 @@
 	.set	IDCMP_CLOSEWINDOW, 0x200
 	.set	IDCMP_VANILLAKEY, 0x200000
 	.set	IDCMP_RAWKEY, 0x400
+	.set	IDCMP_INTUITICKS, 0x400000
 
 	.set	GA_RelRight, 0x80030002
 	.set	GA_RelBottom, 0x80030004
@@ -117,7 +121,14 @@
 	.set	WBWIN, 140		| and the window on Workbench behind it
 	.set	STARTFULL, 144		| the parameter FULLSCREEN
 	.set	AUTOMODE, 148		| the parameter USEAUTOMODE
-	.set	VARSIZE, 152
+	.set	DEVICE, 152		| width << 16 | height of uae4arm's device, or 0
+	.set	HELD, 156		| DEVICE as the screen of its own was opened for
+	.set	VARSIZE, 160
+
+	.set	HOSTVIDEO, 202		| uaelib function of uae4arm
+	.set	HV_NATIVE, 25		| the size of RTG mode its screen shows 1:1
+	.set	HV_NATIVE_VERSION, 11	| the version of the host's side that has it
+	.set	HV_DEVICE, 31		| that, turned as the device is held
 
 | With DEBUG set (--defsym DEBUG=1) it tells in the Shell how far it got
 	.macro	dbg msg
@@ -456,7 +467,11 @@ notsize:
 	jsr	-366(%a6)		| EndRefresh
 	bra.s	msgloop
 notrefresh:
-	cmp.l	#IDCMP_GADGETUP,%d2
+	cmp.l	#IDCMP_INTUITICKS,%d2
+	bne.s	1f
+	bsr.w	lookturned
+	bra.w	msgloop
+1:	cmp.l	#IDCMP_GADGETUP,%d2
 	bne.s	notup
 	move.w	38(%a2),%d0		| gg_GadgetID
 	moveq	#-1,%d1			| the picture before
@@ -880,9 +895,7 @@ newfile_open:
 1:	lea	vars(%pc),%a2
 	tst.l	FULLSCR(%a2)		| the window waits until it is back
 	beq.s	2f
-	tst.l	AUTOMODE(%a2)
-	beq.s	3f
-	bsr.w	fullrefit		| the mode for this one, if it is another
+	bsr.w	fullrefit		| the mode for it as the device is held now
 	bra.s	3f
 2:	bsr.w	fitwindow
 3:	bsr.w	draw
@@ -945,8 +958,7 @@ fitwindow:
 	movem.l	(%sp)+,%d2-%d4/%a2/%a6
 	rts
 
-| To the screen of its own: the Workbench's mode, or with USEAUTOMODE one of
-| its proportions near the size of the picture. It tells when none opens,
+| To the screen of its own, in the mode fullmode finds. It tells when none opens,
 | and the window stays.
 fullon:
 	movem.l	%d2-%d4/%a2/%a6,-(%sp)
@@ -986,8 +998,9 @@ towindow:
 	movem.l	(%sp)+,%a2/%a6
 	rts
 
-| USEAUTOMODE: the screen of its own again for another picture, in its mode
-| if that is another; back in the window if none opens. The new one opens
+| The screen of its own again for another picture, if the mode is another now:
+| with USEAUTOMODE for its size, on uae4arm when the device was turned; the
+| one there stays if none opens. The new one opens
 | behind the old, comes to the front drawn, and only then the old one
 | closes: the Workbench is not seen in between.
 fullrefit:
@@ -1031,6 +1044,31 @@ fullrefit:
 9:	movem.l	(%sp)+,%d2-%d4/%a2/%a6
 	rts
 
+| With each tick on the screen of its own: was the device uae4arm runs on
+| turned? Then the mode for how it is held now, at once: until then the
+| picture is seen in the mode of before. Nothing to ask anywhere else: HELD
+| is 0 there.
+lookturned:
+	movem.l	%d6-%d7/%a2,-(%sp)
+	lea	vars(%pc),%a2
+	tst.l	FULLSCR(%a2)
+	beq.s	9f
+	tst.l	HELD(%a2)
+	beq.s	9f
+	movea.l	SCREEN(%a2),%a0
+	moveq	#0,%d6
+	move.w	12(%a0),%d6		| sc_Width
+	moveq	#0,%d7
+	move.w	14(%a0),%d7		| sc_Height
+	bsr.w	devicesize
+	tst.l	%d0
+	beq.s	9f
+	cmp.l	HELD(%a2),%d0
+	beq.s	9f
+	bsr.w	fullrefit
+9:	movem.l	(%sp)+,%d6-%d7/%a2
+	rts
+
 | Closes the window and screen of its own; %a3 the one on Workbench again
 closefull:
 	movem.l	%a2/%a6,-(%sp)
@@ -1045,8 +1083,69 @@ closefull:
 	movem.l	(%sp)+,%a2/%a6
 	rts
 
+| The size of the device uae4arm shows its screen on (or of a monitor there),
+| width << 16 | height, turned as it is held; 0 anywhere else. An older
+| uae4arm does not tell how it is held: then upright if the Workbench, %d6 x
+| %d7, is. Only where
+| there is uae.resource, which an emulator puts in, are the addresses of
+| uaelib looked at; uae4arm alone knows the function, others give 0.
+devicesize:
+	movem.l	%d2-%d4/%a2/%a6,-(%sp)
+	movea.l	4.w,%a6
+	lea	uaeresname(%pc),%a1
+	jsr	-498(%a6)		| OpenResource
+	tst.l	%d0
+	beq.s	devicesize_none
+	movea.l	#0xF0FF60,%a2		| or $EFFF60 when the boot ROM moved for CDTV
+	bsr.s	isuaelib
+	beq.s	1f
+	movea.l	#0xEFFF60,%a2
+	bsr.s	isuaelib
+	bne.s	devicesize_none
+1:	moveq	#0,%d0			| the version of the host's side
+	bsr.s	callhost
+	cmp.l	#HV_NATIVE_VERSION,%d0
+	blt.s	devicesize_none
+	moveq	#HV_DEVICE,%d0
+	bsr.s	callhost
+	tst.l	%d0
+	bne.s	devicesize_end
+	moveq	#HV_NATIVE,%d0
+	bsr.s	callhost
+	cmp.l	%d6,%d7
+	bls.s	devicesize_end
+	swap	%d0
+	bra.s	devicesize_end
+devicesize_none:
+	moveq	#0,%d0
+devicesize_end:
+	movem.l	(%sp)+,%d2-%d4/%a2/%a6
+	rts
+
+| Calls uaelib at %a2: %d0 the command, no arguments; %d0 the result
+callhost:
+	clr.l	-(%sp)
+	clr.l	-(%sp)
+	clr.l	-(%sp)
+	clr.l	-(%sp)
+	move.l	%d0,-(%sp)
+	move.l	#HOSTVIDEO,-(%sp)
+	jsr	(%a2)
+	lea	24(%sp),%sp
+	rts
+
+| Z set if %a2 points at a trap followed by RTS
+isuaelib:
+	move.w	(%a2),%d0
+	and.w	#0xF000,%d0
+	cmp.w	#0xA000,%d0
+	bne.s	1f
+	cmp.w	#0x4E75,2(%a2)
+1:	rts
+
 | The size of the screen of its own, width << 16 | height: of the RTG modes
-| of the Workbench's proportions the largest, or with USEAUTOMODE the
+| of the Workbench's proportions - on uae4arm of the device's, no larger than
+| it shows whole, if there are any - the largest, or with USEAUTOMODE the
 | smallest that holds the picture, else the largest; the Workbench's own
 | size when there is none.
 fullmode:
@@ -1057,6 +1156,16 @@ fullmode:
 	move.w	12(%a0),%d6		| sc_Width
 	moveq	#0,%d7
 	move.w	14(%a0),%d7		| sc_Height
+	bsr.w	devicesize
+	move.l	%d0,HELD(%a2)
+	move.l	%d0,DEVICE(%a2)
+	beq.s	fullmode_scan
+	moveq	#0,%d7
+	move.w	%d0,%d7
+	swap	%d0
+	moveq	#0,%d6
+	move.w	%d0,%d6
+fullmode_scan:
 	movea.l	GFXBASE(%a2),%a6
 	moveq	#-1,%d2			| INVALID_ID: from the first
 	moveq	#0,%d4			| the smallest that holds it
@@ -1084,7 +1193,18 @@ fullmode:
 	move.w	32(%a0),%d1		| Nominal.MaxY
 	sub.w	28(%a0),%d1
 	addq.l	#1,%d1			| the height
-| the Workbench's proportions, within 2 per cent: a width comes rounded to 16
+	tst.l	DEVICE(%a2)
+	beq.s	7f
+	moveq	#15,%d3			| larger than the device: only shrunk;
+	add.l	%d6,%d3			| its own size comes rounded to 16
+	cmp.l	%d3,%d0
+	bhi.w	1b
+	moveq	#15,%d3
+	add.l	%d7,%d3
+	cmp.l	%d3,%d1
+	bhi.w	1b
+7:
+| the proportions asked for, within 2 per cent: a width comes rounded to 16
 	move.l	%d0,%d3
 	mulu.l	%d7,%d3			| w * wbh
 	movea.l	%d1,%a1			| the height, kept
@@ -1094,7 +1214,7 @@ fullmode:
 	neg.l	%d3
 2:	mulu.l	#50,%d3
 	cmp.l	%d1,%d3
-	bhi.s	1b
+	bhi.w	1b
 	move.l	%a1,%d1
 	move.l	%d0,%d3			| width << 16 | height
 	swap	%d3
@@ -1120,7 +1240,16 @@ fullmode:
 	move.l	%d4,%d0
 6:	tst.l	%d0
 	bne.s	fullmode_end
-	move.l	%d6,%d0			| none: the Workbench's own size
+	tst.l	DEVICE(%a2)
+	beq.s	7f
+	clr.l	DEVICE(%a2)		| none of the device's: the Workbench's
+	movea.l	SCREEN(%a2),%a0
+	moveq	#0,%d6
+	move.w	12(%a0),%d6
+	moveq	#0,%d7
+	move.w	14(%a0),%d7
+	bra.w	fullmode_scan
+7:	move.l	%d6,%d0			| none: the Workbench's own size
 	swap	%d0
 	move.w	%d7,%d0
 fullmode_end:
@@ -2011,7 +2140,7 @@ titletags:	.long	GA_RelRight, 0
 		.long	GA_TopBorder, 1
 		.long	GA_RelVerify, 1
 		.long	0
-	.set	FULLIDCMP, IDCMP_MOUSEBUTTONS+IDCMP_REFRESHWINDOW+IDCMP_VANILLAKEY+IDCMP_RAWKEY
+	.set	FULLIDCMP, IDCMP_MOUSEBUTTONS+IDCMP_REFRESHWINDOW+IDCMP_VANILLAKEY+IDCMP_RAWKEY+IDCMP_INTUITICKS
 fullscrtags:	.long	0x80000032, 0	| SA_DisplayID
 		.long	0x80000023, 0	| SA_Width
 		.long	0x80000024, 0	| SA_Height
@@ -2065,6 +2194,7 @@ pictname:	.asciz	"datatypes/picture.datatype"
 p96name:	.asciz	"Picasso96API.library"
 fullword:	.asciz	"FULLSCREEN"
 automodeword:	.asciz	"USEAUTOMODE"
+uaeresname:	.asciz	"uae.resource"
 sysiclass:	.asciz	"sysiclass"
 buttonclass:	.asciz	"buttongclass"
 title:		.asciz	"DTView"
@@ -2080,7 +2210,8 @@ msg_usage:	.ascii	"Usage: DTView [<file>] [FULLSCREEN] [USEAUTOMODE]\n"
 		.ascii	"back. There the left button goes back on the left half, on\n"
 		.ascii	"on the right half; the right button or Esc back to the\n"
 		.ascii	"window. FULLSCREEN starts there, and they end it then. The\n"
-		.ascii	"screen has the largest mode of the Workbench's proportions;\n"
+		.ascii	"screen has the largest mode of the Workbench's proportions,\n"
+		.ascii	"on uae4arm of the device's;\n"
 		.ascii	"USEAUTOMODE: one near the size of each picture. In the window\n"
 		.asciz	"Esc ends it.\n"
 msg_nointuition: .asciz	"this needs OS 3.0 or later\n"

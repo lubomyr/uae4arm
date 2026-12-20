@@ -153,7 +153,10 @@ extern "C" void SDL_ANDROID_SetBrowserDownloadDir(const char *path);
                                x << 16 | y: the bar of a video on a screen
                                of its own; gives back HV_CONTROLS_... */
 
-#define HV_API_VERSION 15    /* HV_CMD_MODE: HV_MODE_MAX */
+#define HV_CMD_DEVICE 31    /* that of HV_CMD_NATIVE turned the way the screen
+                               is held now; 0 when not known, as on the PC */
+
+#define HV_API_VERSION 16    /* HV_CMD_DEVICE, for DTView */
 
 /* what HV_CMD_CONTROLS gives back: what the tool does after */
 #define HV_CONTROLS_NONE 0
@@ -3590,6 +3593,11 @@ uae_u32 hostvideo_call(TrapContext *ctx, uae_u32 cmd, uae_u32 arg1, uae_u32 arg2
 	if (cmd == HV_CMD_NATIVE) {
 		int w, h;
 		rtg_native_size(&w, &h);
+		return (w << 16) | h;
+	}
+	if (cmd == HV_CMD_DEVICE) {
+		int w, h;
+		rtg_device_shape(&w, &h);
 		return (w << 16) | h;
 	}
 	if (cmd == HV_CMD_OPENURL)
