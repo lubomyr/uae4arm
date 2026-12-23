@@ -371,6 +371,7 @@ struct uae_prefs {
 	bool fpu_no_unimplemented;
   bool address_space_24;
   int picasso96_modeflags;
+	bool rtg_hardwaresprite;
 
 	uae_u32 z3autoconfig_start;
 	struct ramboard z3fastmem[MAX_RAM_BOARDS];

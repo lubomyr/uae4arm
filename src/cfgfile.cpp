@@ -1270,6 +1270,7 @@ static void cfgfile_save_options (struct zfile *f, struct uae_prefs *p, int type
 	cfgfile_write_bool (f, _T("fpu_strict"), p->fpu_strict);
 
   cfgfile_write (f, _T("rtg_modes"), _T("0x%x"), p->picasso96_modeflags);
+	cfgfile_dwrite_bool (f, _T("rtg_hardwaresprite"), p->rtg_hardwaresprite);
 
 	cfgfile_write_str (f, _T("kbd_lang"), (p->keyboard_lang == KBD_LANG_DE ? _T("de")
 		: p->keyboard_lang == KBD_LANG_DK ? _T("dk")
@@ -2781,6 +2782,7 @@ static int cfgfile_parse_hardware (struct uae_prefs *p, const TCHAR *option, TCH
 	  || cfgfile_yesno (option, value, _T("ntsc"), &p->ntscmode)
 	  || cfgfile_yesno (option, value, _T("cpu_24bit_addressing"), &p->address_space_24)
 		|| cfgfile_yesno (option, value, _T("fpu_strict"), &p->fpu_strict)
+		|| cfgfile_yesno (option, value, _T("rtg_hardwaresprite"), &p->rtg_hardwaresprite)
 		|| cfgfile_yesno (option, value, _T("toccata"), &p->sound_toccata)
 #ifdef USE_JIT_FPU
 		|| cfgfile_yesno (option, value, _T("compfpu"), &p->compfpu)
@@ -4315,6 +4317,7 @@ void default_prefs (struct uae_prefs *p, bool reset, int type)
   p->cpu_model = 68000;
 	p->fpu_no_unimplemented = false;
 	p->fpu_strict = 0;
+	p->rtg_hardwaresprite = true;
   p->m68k_speed = 0;
   p->cpu_compatible = 0;
   p->address_space_24 = 1;

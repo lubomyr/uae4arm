@@ -92,6 +92,18 @@ static struct ScreenResolution alphacolour = { 640, 480 };
 uae_u32 p96_rgbx16[65536];
 uae_u32 p96rc[256], p96gc[256], p96bc[256];
 
+/* The mouse pointer as a hardware sprite: Picasso96 hands over the image, the
+   colours and the position, and the pointer is laid over the frame on its way to
+   the screen. It is never in the video memory, so whatever draws under it (a
+   video in HostPlay) has not to take it off and put it back, which flickered. */
+static bool hwsprite;           /* the board said it has one */
+static bool sprite_visible;     /* SetSprite() */
+static int sprite_deactivate;   /* frames till it is hidden */
+static int sprite_x, sprite_y;
+static int sprite_w, sprite_h;  /* 0: no image */
+static uae_u8 sprite_data[256 * 256]; /* rows of sprite_w pixels, 0 transparent */
+static uae_u32 sprite_rgb[4];
+
 static uaecptr boardinfo, ABI_interrupt;
 static int interrupt_enabled;
 
@@ -687,6 +699,9 @@ void picasso_handle_vsync(void)
 
 	p96_framecnt++;
 
+	if (sprite_deactivate > 0 && --sprite_deactivate == 0)
+		sprite_visible = false;
+
 	if (!ad->picasso_on)
 		return;
 
@@ -1052,7 +1067,13 @@ d7: RGBFTYPE RGBFormat
 */
 static uae_u32 REGPARAM2 picasso_SetSpritePosition (TrapContext *ctx)
 {
-	return 0;
+	uaecptr bi = trap_get_areg(ctx, 0);
+	boardinfo = bi;
+	if (!hwsprite)
+		return 0;
+	sprite_x = (uae_s16)trap_get_word(ctx, bi + PSSO_BoardInfo_MouseX);
+	sprite_y = (uae_s16)trap_get_word(ctx, bi + PSSO_BoardInfo_MouseY);
+	return 1;
 }
 
 
@@ -1070,7 +1091,55 @@ This function changes one of the possible three colors of the hardware sprite.
 */
 static uae_u32 REGPARAM2 picasso_SetSpriteColor (TrapContext *ctx)
 {
-	return 0;
+	uae_u8 idx = trap_get_dreg(ctx, 0);
+	uae_u8 red = trap_get_dreg(ctx, 1);
+	uae_u8 green = trap_get_dreg(ctx, 2);
+	uae_u8 blue = trap_get_dreg(ctx, 3);
+	boardinfo = trap_get_areg(ctx, 0);
+	if (!hwsprite || idx >= 3)
+		return 0;
+	sprite_rgb[idx + 1] = (red << 16) | (green << 8) | blue;
+	return 1;
+}
+
+static uae_u32 setspriteimage (TrapContext *ctx, uaecptr bi)
+{
+	if (!hwsprite)
+		return 0;
+
+	int w = trap_get_byte(ctx, bi + PSSO_BoardInfo_MouseWidth) & 0xff;
+	int h = trap_get_byte(ctx, bi + PSSO_BoardInfo_MouseHeight) & 0xff;
+	uae_u32 flags = trap_get_long(ctx, bi + PSSO_BoardInfo_Flags);
+	uaecptr iptr = trap_get_long(ctx, bi + PSSO_BoardInfo_MouseImage);
+	int hires = (flags & BIF_HIRESSPRITE) ? 2 : 1;
+	int zoom = (flags & BIF_BIGSPRITE) ? 2 : 1;
+
+	sprite_deactivate = 0;
+	sprite_w = sprite_h = 0;
+	if (!w || !h || !iptr || !trap_valid_address(ctx, iptr, 4 * hires * (h + 1)))
+		return 1;
+
+	for (int y = 0; y < h; y++) {
+		/* One row: two bit planes of 16 or 32 pixels, the first row skipped.
+		   With BIGSPRITE the size is the doubled one, the data is not. */
+		uaecptr img = iptr + 4 * hires * (1 + y / zoom);
+		uae_u32 d1, d2;
+		if (hires == 2) {
+			d1 = trap_get_long(ctx, img);
+			d2 = trap_get_long(ctx, img + 4);
+		} else {
+			d1 = trap_get_word(ctx, img) << 16;
+			d2 = trap_get_word(ctx, img + 2) << 16;
+		}
+		uae_u8 *p = sprite_data + y * w;
+		for (int x = 0; x < w; x++) {
+			int bit = x / zoom;
+			p[x] = bit < 32 ? (((d2 << bit) >> 31) << 1) | ((d1 << bit) >> 31) : 0;
+		}
+	}
+	sprite_w = w;
+	sprite_h = h;
+	return 1;
 }
 
 /*
@@ -1100,7 +1169,9 @@ compensate for this when accounting for hotspot offsets and sprite dimensions.
 */
 static uae_u32 REGPARAM2 picasso_SetSpriteImage (TrapContext *ctx)
 {
-  return 0;
+	uaecptr bi = trap_get_areg(ctx, 0);
+	boardinfo = bi;
+	return setspriteimage (ctx, bi);
 }
 
 /*
@@ -1114,7 +1185,16 @@ This function activates or deactivates the hardware sprite.
 */
 static uae_u32 REGPARAM2 picasso_SetSprite (TrapContext *ctx)
 {
-	return 0;
+	if (!hwsprite)
+		return 0;
+	if (trap_get_dreg(ctx, 0)) {
+		picasso_SetSpriteImage (ctx);
+		sprite_visible = true;
+	} else {
+		/* Not at once: it is often switched on again right away. */
+		sprite_deactivate = 2;
+	}
+	return 1;
 }
 
 /*
@@ -1533,6 +1613,10 @@ static void inituaegfx(TrapContext *ctx, uaecptr ABI)
 	flags |= BIF_NOMEMORYMODEMIX;
 	flags |= BIF_GRANTDIRECTACCESS;
 	flags &= ~BIF_HARDWARESPRITE;
+	currprefs.rtg_hardwaresprite = changed_prefs.rtg_hardwaresprite;
+	hwsprite = currprefs.rtg_hardwaresprite;
+	if (hwsprite)
+		flags |= BIF_HARDWARESPRITE;
 	if (!uaegfx_old)
     flags |= BIF_VBLANKINTERRUPT;
 	if (!(flags & BIF_INDISPLAYCHAIN)) {
@@ -2937,6 +3021,42 @@ static void copyline (uae_u8 *dst, uae_u8 *src, int pixels)
 }
 
 
+/* Lays the mouse pointer over the finished frame. */
+static void picasso_drawsprite (uae_u8 *dst)
+{
+	struct picasso_vidbuf_description *vidinfo = &picasso_vidinfo;
+	struct picasso96_state_struct *state = &picasso96_state;
+
+	if (!hwsprite || !sprite_visible || !sprite_w)
+		return;
+
+	int left = sprite_x - state->XOffset;
+	int top = sprite_y - state->YOffset;
+	int width = state->Width < vidinfo->width ? state->Width : vidinfo->width;
+	int height = state->Height < vidinfo->height ? state->Height : vidinfo->height;
+	int x0 = left < 0 ? -left : 0;
+	int y0 = top < 0 ? -top : 0;
+	int x1 = left + sprite_w > width ? width - left : sprite_w;
+	int y1 = top + sprite_h > height ? height - top : sprite_h;
+
+	uae_u32 col[4];
+	for (int i = 1; i < 4; i++)
+		col[i] = p96rc[(sprite_rgb[i] >> 16) & 0xff] | p96gc[(sprite_rgb[i] >> 8) & 0xff] | p96bc[sprite_rgb[i] & 0xff];
+
+	for (int y = y0; y < y1; y++) {
+		const uae_u8 *s = sprite_data + y * sprite_w;
+		uae_u8 *d = dst + (top + y) * vidinfo->rowbytes;
+		for (int x = x0; x < x1; x++) {
+			if (!s[x])
+				continue;
+			if (vidinfo->pixbytes == 2)
+				((uae_u16 *)d)[left + x] = (uae_u16)col[s[x]];
+			else
+				((uae_u32 *)d)[left + x] = col[s[x]];
+		}
+	}
+}
+
 static void copyall (uae_u8 *src, uae_u8 *dst)
 {
 	struct picasso_vidbuf_description *vidinfo = &picasso_vidinfo;
@@ -2995,6 +3115,7 @@ static bool picasso_flushpixels (uae_u8 *src, int off)
 
 
   copyall (src + off, dst);
+  picasso_drawsprite (dst);
 
   if(currprefs.leds_on_screen & STATUSLINE_RTG)
 		picasso_statusline (dst);
@@ -3250,6 +3371,10 @@ static void picasso_reset2 (void)
   	uaegfx_old = 0;
   	uaegfx_active = 0;
     interrupt_enabled = 0;
+		hwsprite = false;
+		sprite_visible = false;
+		sprite_deactivate = 0;
+		sprite_w = sprite_h = 0;
   	reserved_gfxmem = 0;
   	resetpalette(state);
 		InitPicasso96 ();
@@ -3427,6 +3552,12 @@ void restore_p96_finish (void)
   init_alloc (NULL, 0);
   if (uaegfx_rom && boardinfo) {
 		inituaegfxfuncs(NULL, uaegfx_rom, boardinfo);
+		if (hwsprite) {
+			/* The image and the position are in the Amiga's own memory. */
+			setspriteimage (NULL, boardinfo);
+			sprite_x = (uae_s16)trap_get_word(NULL, boardinfo + PSSO_BoardInfo_MouseX);
+			sprite_y = (uae_s16)trap_get_word(NULL, boardinfo + PSSO_BoardInfo_MouseY);
+		}
 		ad->picasso_requested_on = !!(p96_restored_flags & 1);
 		vidinfo->picasso_active = ad->picasso_requested_on;
 		set_config_changed();
@@ -3448,6 +3579,11 @@ uae_u8 *restore_p96 (uae_u8 *src)
   set_gc_called = !!(flags & 2);
   vidinfo->set_panning_called = !!(flags & 4);
   interrupt_enabled = !!(flags & 32);
+	/* As the Amiga side was set up when the state was saved, not as the option is. */
+	hwsprite = !!(flags & 8);
+	sprite_visible = !!(flags & 16);
+	sprite_deactivate = 0;
+	sprite_w = sprite_h = 0;
   changed_prefs.rtgboards[0].rtgmem_size = restore_u32(); 
   state->Address = restore_u32();
   state->RGBFormat = (RGBFTYPE)restore_u32();
@@ -3471,6 +3607,10 @@ uae_u8 *restore_p96 (uae_u8 *src)
 			state->CLUT[i].Blue = restore_u8 ();
 		}
 	}
+	if (hwsprite) {
+		for (i = 1; i < 4; i++)
+			sprite_rgb[i] = restore_u32 ();
+	}
   state->HostAddress = NULL;
   picasso_SetPanningInit(state);
   state->Extent = state->Address + state->BytesPerRow * state->VirtualHeight;
@@ -3493,7 +3633,7 @@ uae_u8 *save_p96 (int *len, uae_u8 *dstptr)
   	dstbak = dst = xmalloc (uae_u8, 1000);
   save_u32 (2);
   save_u32 ((ad->picasso_on ? 1 : 0) | (set_gc_called ? 2 : 0) | (vidinfo->set_panning_called ? 4 : 0) |
-    (interrupt_enabled ? 32 : 0) | 64);
+    (hwsprite ? 8 : 0) | (sprite_visible ? 16 : 0) | (interrupt_enabled ? 32 : 0) | 64);
   save_u32 (currprefs.rtgboards[0].rtgmem_size);
   save_u32 (state->Address);
   save_u32 (state->RGBFormat);
@@ -3514,6 +3654,10 @@ uae_u8 *save_p96 (int *len, uae_u8 *dstptr)
 		save_u8 (state->CLUT[i].Red);
 		save_u8 (state->CLUT[i].Green);
 		save_u8 (state->CLUT[i].Blue);
+	}
+	if (hwsprite) {
+		for (i = 1; i < 4; i++)
+			save_u32 (sprite_rgb[i]);
 	}
   *len = dst - dstbak;
   return dstbak;
