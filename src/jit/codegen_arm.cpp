@@ -172,9 +172,12 @@ STATIC_INLINE void LOAD_U32(int r, uae_u32 val)
 
 STATIC_INLINE void raw_push_regs_to_preserve(void) {
 	PUSH_REGS(PRESERVE_MASK);
+	// FP0-FP7 live in d8-d15, whose values belong to our caller (AAPCS)
+	VPUSH_d8_d15();
 }
 
 STATIC_INLINE void raw_pop_preserved_regs(void) {
+	VPOP_d8_d15();
 	POP_REGS(PRESERVE_MASK);
 }
 

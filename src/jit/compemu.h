@@ -376,7 +376,7 @@ typedef struct blockinfo_t {
 #if defined(CPU_arm) && !defined(ARMV6T2) && !defined(CPU_AARCH64)
 const int POPALLSPACE_SIZE = 2048; /* That should be enough space */
 #else
-const int POPALLSPACE_SIZE = 512; /* That should be enough space */
+const int POPALLSPACE_SIZE = 1024; /* That should be enough space */
 #endif
 
 void execute_normal(void);

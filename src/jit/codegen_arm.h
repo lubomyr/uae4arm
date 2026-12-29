@@ -994,6 +994,8 @@ enum {
 
 #define CC_PUSH_REGS(cc,r)					_W(((cc) << 28) | (0x92d << 16) | (r))
 #define PUSH_REGS(r)						CC_PUSH_REGS(NATIVE_CC_AL, r)
+#define VPUSH_d8_d15()					_W(0xed2d8b10)
+#define VPOP_d8_d15()						_W(0xecbd8b10)
 
 #define CC_POP(cc,r)						_W(((cc) << 28) | (0x8bd << 16) | (1 << (r)))
 #define POP(r)								CC_POP(NATIVE_CC_AL, r)

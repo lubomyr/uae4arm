@@ -162,14 +162,21 @@ STATIC_INLINE void LOAD_U64(int r, uae_u64 val)
 }
 
 
-#define NUM_PUSH_CMDS 1
-#define NUM_POP_CMDS 1
 STATIC_INLINE void raw_push_regs_to_preserve(void) {
-	STP_xxXpre(27, 28, RSP_INDEX, -16);
+	STP_xxXpre(27, 28, RSP_INDEX, -80);
+	// FP0-FP7 live in d8-d15, whose values belong to our caller (AAPCS64)
+	STP_ddXi(8, 9, RSP_INDEX, 16);
+	STP_ddXi(10, 11, RSP_INDEX, 32);
+	STP_ddXi(12, 13, RSP_INDEX, 48);
+	STP_ddXi(14, 15, RSP_INDEX, 64);
 }
 
 STATIC_INLINE void raw_pop_preserved_regs(void) {
-  LDP_xxXpost(27, 28, RSP_INDEX, 16);
+	LDP_ddXi(14, 15, RSP_INDEX, 64);
+	LDP_ddXi(12, 13, RSP_INDEX, 48);
+	LDP_ddXi(10, 11, RSP_INDEX, 32);
+	LDP_ddXi(8, 9, RSP_INDEX, 16);
+  LDP_xxXpost(27, 28, RSP_INDEX, 80);
 }
 
 STATIC_INLINE void raw_flags_to_reg(int r)
