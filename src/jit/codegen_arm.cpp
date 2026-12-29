@@ -974,6 +974,19 @@ LOWFUNC(NONE,NONE,3,raw_fpowx_rr,(uae_u32 x, FW d, FR s))
 }
 LENDFUNC(NONE,NONE,3,raw_fpowx_rr,(uae_u32 x, FW d, FR s))
 
+/* Host address of the 68k address in adr for the FPU's double and extended
+   accesses. With 24-bit addressing the high byte is dropped, as the integer
+   accesses do (jnf_MEM_*24_OFF_*). Does not change the flags. */
+STATIC_INLINE void raw_fp_host_addr(int d, int adr)
+{
+  if (currprefs.address_space_24) {
+    BIC_rri(d, adr, 0xff000000);
+    ADD_rrr(d, d, R_MEMSTART);
+  } else {
+    ADD_rrr(d, adr, R_MEMSTART);
+  }
+}
+
 LOWFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
 {
   VMOVi_to_ARM_rd(REG_WORK1, s, 1);    				// get high part of double
@@ -994,7 +1007,7 @@ LOWFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
   AND_rri(REG_WORK1, REG_WORK1, 0x80000000);        // extract sign
   ORR_rrrLSLi(REG_WORK2, REG_WORK1, REG_WORK2, 16); // merge sign and exponent
 
-	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK3, adr);
 
   REV_rr(REG_WORK2, REG_WORK2);
   STRH_rR(REG_WORK2, REG_WORK3);             	// write exponent
@@ -1031,7 +1044,7 @@ LOWFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
 
 // store
   write_jmp_target(branchadd_store, (uintptr)get_target());
-	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK3, adr);
 
   REV_rr(REG_WORK1, REG_WORK1);
 #ifdef ALLOW_UNALIGNED_LDRD
@@ -1049,7 +1062,7 @@ LENDFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
 
 LOWFUNC(NONE,READ,2,raw_fp_to_exten_rm,(FW d, RR4 adr))
 {
-	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK3, adr);
 
 #ifdef ALLOW_UNALIGNED_LDRD
 	LDRD_rRI(REG_WORK1, REG_WORK3, 4);
@@ -1134,7 +1147,7 @@ LENDFUNC(NONE,READ,2,raw_fp_to_exten_rm,(FW d, RR4 adr))
 
 LOWFUNC(NONE,WRITE,2,raw_fp_from_double_mr,(RR4 adr, FR s))
 {
-	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK3, adr);
 	VREV64_8_dd(SCRATCH_F64_1, s);
   VMOV64_rrd(REG_WORK1, REG_WORK2, SCRATCH_F64_1);
 #ifdef ALLOW_UNALIGNED_LDRD
@@ -1148,7 +1161,7 @@ LENDFUNC(NONE,WRITE,2,raw_fp_from_double_mr,(RR4 adr, FR s))
 
 LOWFUNC(NONE,READ,2,raw_fp_to_double_rm,(FW d, RR4 adr))
 {
-	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK3, adr);
 #ifdef ALLOW_UNALIGNED_LDRD
 	LDRD_rRI(REG_WORK1, REG_WORK3, 0);
 #else

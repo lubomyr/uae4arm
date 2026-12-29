@@ -930,11 +930,24 @@ LOWFUNC(NONE,NONE,3,raw_fpowx_rr,(uae_u32 x, FW d, FR s))
 }
 LENDFUNC(NONE,NONE,3,raw_fpowx_rr,(uae_u32 x, FW d, FR s))
 
+/* Host address of the 68k address in adr for the FPU's double and extended
+   accesses. With 24-bit addressing the high byte is dropped, as the integer
+   accesses do (jnf_MEM_*24_OFF_*). Does not change the flags. */
+STATIC_INLINE void raw_fp_host_addr(int d, int adr)
+{
+  if (currprefs.address_space_24) {
+    UBFIZ_xxii(d, adr, 0, 24);
+    ADD_xxx(d, d, R_MEMSTART);
+  } else {
+    ADD_xxx(d, adr, R_MEMSTART);
+  }
+}
+
 LOWFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
 {
   FMOV_xd(REG_WORK1, s);
   FCMP_d0(s);
-	ADD_xxx(REG_WORK4, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK4, adr);
 
   uae_u32* branchadd_iszero = (uae_u32*)get_target();
   BEQ_i(0); // iszero
@@ -990,7 +1003,7 @@ LENDFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
 
 LOWFUNC(NONE,READ,2,raw_fp_to_exten_rm,(FW d, RR4 adr))
 {
-	ADD_xxx(REG_WORK3, adr, R_MEMSTART);
+	raw_fp_host_addr(REG_WORK3, adr);
 
   ADD_xxi(REG_WORK1, REG_WORK3, 4);
 	LDR_xXi(REG_WORK1, REG_WORK1, 0);
@@ -1064,13 +1077,23 @@ LENDFUNC(NONE,READ,2,raw_fp_to_exten_rm,(FW d, RR4 adr))
 LOWFUNC(NONE,WRITE,2,raw_fp_from_double_mr,(RR4 adr, FR s))
 {
   REV64_dd(SCRATCH_F64_1, s);
-  STR_dXx(SCRATCH_F64_1, adr, R_MEMSTART);
+  if (currprefs.address_space_24) {
+    UBFIZ_xxii(REG_WORK1, adr, 0, 24);
+    STR_dXx(SCRATCH_F64_1, REG_WORK1, R_MEMSTART);
+  } else {
+    STR_dXx(SCRATCH_F64_1, adr, R_MEMSTART);
+  }
 }
 LENDFUNC(NONE,WRITE,2,raw_fp_from_double_mr,(RR4 adr, FR s))
 
 LOWFUNC(NONE,READ,2,raw_fp_to_double_rm,(FW d, RR4 adr))
 {
-	LDR_dXx(d, adr, R_MEMSTART);
+  if (currprefs.address_space_24) {
+    UBFIZ_xxii(REG_WORK1, adr, 0, 24);
+    LDR_dXx(d, REG_WORK1, R_MEMSTART);
+  } else {
+    LDR_dXx(d, adr, R_MEMSTART);
+  }
   REV64_dd(d, d);
 }
 LENDFUNC(NONE,READ,2,raw_fp_to_double_rm,(FW d, RR4 adr))
