@@ -3029,24 +3029,38 @@ MENDFUNC(2,jnf_DIVU,(RW4 d, R4 s))
 MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
 {
 	uae_u32* branchadd;
+	/* The 68040/060 keep some flags: from FLAGTMP, see jff_DIVS */
+	int oldflags = -1;
+	if (currprefs.cpu_model >= 68040)
+		oldflags = readreg(FLAGTMP);
 	INIT_REGS_l(d, s);
 
   UNSIGNED16_REG_2_REG(REG_WORK3, s);
   TST_rr(REG_WORK3, REG_WORK3);
-  BNE_i(4);     // src is not 0
+  uae_u32* branch_not0 = (uae_u32*)get_target();
+  BNE_i(0);     // src is not 0
 
   // Signal exception 5
 	MOV_ri(REG_WORK1, 5);
   uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
   STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
   
-  // simplified flag handling for div0: set Z and V (for signed DIV: Z only)
-  MOV_ri(REG_WORK1, ARM_Z_FLAG | ARM_V_FLAG);
+  // flags as divbyzero_special(): 68040/060 C clear, the others kept; 68020/030
+  // V set, N and Z from the high word of the dividend
+  if (oldflags >= 0) {
+    BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
+  } else {
+    MOV_ri(REG_WORK1, ARM_V_FLAG);
+    ASRS_rri(REG_WORK2, d, 16);
+    CC_ORR_rri(NATIVE_CC_MI, REG_WORK1, REG_WORK1, ARM_N_FLAG);
+    CC_ORR_rri(NATIVE_CC_EQ, REG_WORK1, REG_WORK1, ARM_Z_FLAG);
+  }
   MSR_CPSRf_r(REG_WORK1);
   branchadd = (uae_u32*)get_target();
   B_i(0);        // end_of_op
 
 	// src is not 0  
+  write_jmp_target(branch_not0, (uintptr)get_target());
 #ifdef ARM_HAS_DIV
 	UDIV_rrr(REG_WORK1, d, REG_WORK3);
 #else
@@ -3060,13 +3074,24 @@ MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
 #endif
   
   LSRS_rri(REG_WORK2, REG_WORK1, 16); 							// if result of this is not 0, DIVU overflows
-  BEQ_i(2);
-  // Here we handle overflow
-  MOV_ri(REG_WORK1, ARM_V_FLAG | ARM_N_FLAG);
+  uae_u32* branch_no_ov = (uae_u32*)get_target();
+  BEQ_i(0);
+  // Here we handle overflow: 68040/060 V set, C clear, N and Z kept;
+  // 68020/030 V set, N = dividend < 0 (as the ARM64 JIT)
+  if (oldflags >= 0) {
+    BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
+    ORR_rri(REG_WORK1, REG_WORK1, ARM_V_FLAG);
+  } else {
+    MOV_ri(REG_WORK1, ARM_V_FLAG);
+    TST_rr(d, d);
+    CC_ORR_rri(NATIVE_CC_MI, REG_WORK1, REG_WORK1, ARM_N_FLAG);
+  }
 	MSR_CPSRf_r(REG_WORK1);
-  B_i(5);
+  uae_u32* branch_ov_end = (uae_u32*)get_target();
+  B_i(0);        // end_of_op
   
   // Here we have to calc flags and remainder
+  write_jmp_target(branch_no_ov, (uintptr)get_target());
   LSLS_rri(REG_WORK2, REG_WORK1, 16);  // N and Z ok
 	MRS_CPSR(REG_WORK2);
 	BIC_rri(REG_WORK2, REG_WORK2, ARM_C_FLAG | ARM_V_FLAG);
@@ -3078,6 +3103,9 @@ MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
   // end_of_op
   flags_carry_inverted = false;
   write_jmp_target(branchadd, (uintptr)get_target());
+  write_jmp_target(branch_ov_end, (uintptr)get_target());
+	if (oldflags >= 0)
+		unlock2(oldflags);
 	EXIT_REGS(d, s);
 }
 MENDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
@@ -3202,12 +3230,25 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
   uae_u32* branch_nov2 = (uae_u32*)get_target();
 	BEQ_i(0);															// no overflow
   
-  // Here we handle overflow: 68040/060 V set, C clear, N and Z kept
+  // Here we handle overflow, as setdivsflags(): 68040/060 V set, C clear, N
+  // and Z kept; 68020/030 V set, N and Z from the low byte of |quotient|
+  // unless the magnitude overflows, too
   if (oldflags >= 0) {
     BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
     ORR_rri(REG_WORK1, REG_WORK1, ARM_V_FLAG);
   } else {
-    MOV_ri(REG_WORK1, ARM_V_FLAG | ARM_N_FLAG);
+    ASR_rri(REG_WORK2, REG_WORK1, 31);
+    EOR_rrr(REG_WORK3, REG_WORK1, REG_WORK2);
+    SUB_rrr(REG_WORK3, REG_WORK3, REG_WORK2);   // |quotient|
+    MOV_ri(REG_WORK1, ARM_V_FLAG);
+    LSRS_rri(REG_WORK2, REG_WORK3, 16);
+    uae_u32* branch_absov = (uae_u32*)get_target();
+    BNE_i(0);
+    TST_ri(REG_WORK3, 0xff);
+    CC_ORR_rri(NATIVE_CC_EQ, REG_WORK1, REG_WORK1, ARM_Z_FLAG);
+    TST_ri(REG_WORK3, 0x80);
+    CC_ORR_rri(NATIVE_CC_NE, REG_WORK1, REG_WORK1, ARM_N_FLAG);
+    write_jmp_target(branch_absov, (uintptr)get_target());
   }
 	MSR_CPSRf_r(REG_WORK1);
   uae_u32* branch_ov_end = (uae_u32*)get_target();
@@ -3226,9 +3267,8 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
   MUL_rrr(REG_WORK2, REG_WORK1, REG_WORK3);
 	SUB_rrr(REG_WORK2, d, REG_WORK2);		// REG_WORK2 contains remainder
 	
-	EORS_rrr(REG_WORK3, REG_WORK2, d);	// If sign of remainder and first operand differs, change sign of remainder
-	CC_RSB_rri(NATIVE_CC_MI, REG_WORK2, REG_WORK2, 0);
-	
+	// SDIV truncates: the remainder has the sign of the dividend already. No
+	// instruction here may change the flags.
 	PKHBT_rrrLSLi(d, REG_WORK1, REG_WORK2, 16);
 
   // end_of_op
