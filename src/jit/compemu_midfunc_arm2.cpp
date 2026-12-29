@@ -3152,24 +3152,34 @@ MENDFUNC(2,jnf_DIVS,(RW4 d, RR4 s))
 MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 {
 	uae_u32* branchadd;
+	/* The 68040/060 keep some flags: from FLAGTMP, where gencomp puts them with
+	   save_flags(). Loaded before any branch, so that it is on every path. */
+	int oldflags = -1;
+	if (currprefs.cpu_model >= 68040)
+		oldflags = readreg(FLAGTMP);
 	INIT_REGS_l(d, s);
 
   SIGNED16_REG_2_REG(REG_WORK3, s);
   TST_rr(REG_WORK3, REG_WORK3);
-  BNE_i(4);     // src is not 0
+  uae_u32* branch_not0 = (uae_u32*)get_target();
+  BNE_i(0);     // src is not 0
 
   // Signal exception 5
 	MOV_ri(REG_WORK1, 5);
   uintptr idx = (uintptr)(&regs.jit_exception) - (uintptr)(&regs);
   STR_rRI(REG_WORK1, R_REGSTRUCT, idx);
   
-  // simplified flag handling for div0: set Z and V (for signed DIV: Z only)
-  MOV_ri(REG_WORK1, ARM_Z_FLAG);
+  // flags as divbyzero_special(): 68040/060 C clear, the others kept; else Z only
+  if (oldflags >= 0)
+    BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
+  else
+    MOV_ri(REG_WORK1, ARM_Z_FLAG);
   MSR_CPSRf_r(REG_WORK1);
   branchadd = (uae_u32*)get_target();
   B_i(0);        // end_of_op
 
 	// src is not 0  
+  write_jmp_target(branch_not0, (uintptr)get_target());
 #ifdef ARM_HAS_DIV
 	SDIV_rrr(REG_WORK1, d, REG_WORK3);
 #else
@@ -3186,16 +3196,26 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
   MVN_ri(REG_WORK2, 0);
   LSL_rri(REG_WORK2, REG_WORK2, 15); 		// REG_WORK2 is now 0xffff8000
   ANDS_rrr(REG_WORK3, REG_WORK1, REG_WORK2);
-  BEQ_i(4); 														// positive result, no overflow
+  uae_u32* branch_nov1 = (uae_u32*)get_target();
+  BEQ_i(0); 														// positive result, no overflow
 	CMP_rr(REG_WORK3, REG_WORK2);
-	BEQ_i(2);															// no overflow
+  uae_u32* branch_nov2 = (uae_u32*)get_target();
+	BEQ_i(0);															// no overflow
   
-  // Here we handle overflow
-  MOV_ri(REG_WORK1, ARM_V_FLAG | ARM_N_FLAG);
+  // Here we handle overflow: 68040/060 V set, C clear, N and Z kept
+  if (oldflags >= 0) {
+    BIC_rri(REG_WORK1, oldflags, ARM_C_FLAG);
+    ORR_rri(REG_WORK1, REG_WORK1, ARM_V_FLAG);
+  } else {
+    MOV_ri(REG_WORK1, ARM_V_FLAG | ARM_N_FLAG);
+  }
 	MSR_CPSRf_r(REG_WORK1);
-  B_i(9);
+  uae_u32* branch_ov_end = (uae_u32*)get_target();
+  B_i(0);        // end_of_op
   
   // calc flags
+  write_jmp_target(branch_nov1, (uintptr)get_target());
+  write_jmp_target(branch_nov2, (uintptr)get_target());
   LSLS_rri(REG_WORK2, REG_WORK1, 16);  // N and Z ok
 	MRS_CPSR(REG_WORK2);
 	BIC_rri(REG_WORK2, REG_WORK2, ARM_C_FLAG | ARM_V_FLAG);
@@ -3214,6 +3234,9 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
   // end_of_op
   flags_carry_inverted = false;
 	write_jmp_target(branchadd, (uintptr)get_target());
+  write_jmp_target(branch_ov_end, (uintptr)get_target());
+	if (oldflags >= 0)
+		unlock2(oldflags);
 	EXIT_REGS(d, s);
 }
 MENDFUNC(2,jff_DIVS,(RW4 d, RR4 s))

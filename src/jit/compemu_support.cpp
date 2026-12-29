@@ -2145,8 +2145,11 @@ void build_comp(void)
     prop[opcode].use_flags = table68k[opcode].flaglive;
     /* DIVU that overflows leaves some flags as they were (see jff_DIVU), so
        the instruction before it has to produce them, and the flag-less variant
-       cannot be used - it would not keep them. As Amiberry 9ac9bbae/826834f9. */
-    if (table68k[opcode].mnemo == i_DIVU) {
+       cannot be used - it would not keep them. As Amiberry 9ac9bbae/826834f9.
+       DIVS and DIVL do so on the 68040/060, also when dividing by zero, where
+       the exception handler sees the flags (Amiberry 9d3fc06bd). */
+    if (table68k[opcode].mnemo == i_DIVU || (currprefs.cpu_model >= 68040 &&
+      (table68k[opcode].mnemo == i_DIVS || table68k[opcode].mnemo == i_DIVL))) {
       prop[opcode].use_flags |= FLAG_CZNV;
       nfcompfunctbl[opcode] = compfunctbl[opcode];
     }

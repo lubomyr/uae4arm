@@ -21,10 +21,15 @@
 |   CCR (Z came out set): each DIV starts from a CCR set for that, so kept
 |   and cleared flags differ. The task's trap handler
 |   (tc_TrapCode) records the stacked SR, PC and instruction address, and
-|   counts the traps: 2 a pass, 1000 in all. Before the fix the results
+|   counts the traps: 3 a pass, 1500 in all. Before the fix the results
 |   still came out right, but the stale PC sent RTE back to an earlier
 |   instruction, the DIVs ran again and again and the test took very long;
 |   the count shows that.
+|
+| DIVS.W (Amiberry 9d3fc06bd, 2026-12): on the 68040/060 overflow and division
+| by zero keep some flags too, but the compiled code read them from the host
+| flags after its own compare. The instruction before also has to produce
+| its flags, although DIVS seems to replace them all (the MOVEQ case).
 |
 | Amiberry 7165b42b7 (2026-11-06), these come out right before the fix only
 | when the code goes through a memory handler, so they use the CIAs:
@@ -148,6 +153,63 @@ divs0n:	lea	r_ds0(%pc),%a0
 	lea	divs0(%pc),%a0
 	lea	divs0n(%pc),%a1
 	lea	r_ds0f(%pc),%a2
+	bsr	keepframe
+
+| DIVS.W overflow: d0 kept; Z of the CCR kept on the 68040/060
+	move.l	#0x00100000,%d0
+	moveq	#1,%d2
+	move.w	#5,%ccr			| Z and C
+	divs.w	%d2,%d0
+	move.w	%ccr,%d4
+	andi.l	#0xff,%d4
+	lea	r_dws(%pc),%a0
+	move.l	%d0,(%a0)+
+	move.l	%d4,(%a0)
+
+| the same, N from the MOVEQ just before: it has to produce its flags
+	move.l	#0x00100000,%d0
+	moveq	#1,%d2
+	moveq	#-1,%d3
+	divs.w	%d2,%d0
+	move.w	%ccr,%d4
+	andi.l	#0x0f,%d4		| X is whatever it was
+	lea	r_dwsn(%pc),%a0
+	move.l	%d0,(%a0)+
+	move.l	%d4,(%a0)
+
+| DIVS.W without overflow: -100 / 7 = -14, remainder -2
+	moveq	#-100,%d0
+	moveq	#7,%d2
+	move.w	#7,%ccr
+	divs.w	%d2,%d0
+	move.w	%ccr,%d4
+	andi.l	#0xff,%d4
+	lea	r_dwok(%pc),%a0
+	move.l	%d0,(%a0)+
+	move.l	%d4,(%a0)
+
+| DIVU.W overflow, as the first one
+	move.l	#0x00100000,%d0
+	moveq	#1,%d2
+	move.w	#5,%ccr
+	divu.w	%d2,%d0
+	move.w	%ccr,%d4
+	andi.l	#0xff,%d4
+	lea	r_dwu(%pc),%a0
+	move.l	%d0,(%a0)+
+	move.l	%d4,(%a0)
+
+| DIVS.W by zero
+	bsr	clearframe
+	moveq	#5,%d0
+	moveq	#0,%d2
+	move.w	#0x0b,%ccr		| N V C: N and V kept on the 68040/060
+divw0:	divs.w	%d2,%d0
+divw0n:	lea	r_dw0(%pc),%a0
+	move.l	%d0,(%a0)
+	lea	divw0(%pc),%a0
+	lea	divw0n(%pc),%a1
+	lea	r_dw0f(%pc),%a2
 	bsr	keepframe
 
 | BTST with no flags needed, then a call: C of the CMP must survive
@@ -360,8 +422,20 @@ table:
 	.long	5,0x12345678
 	.word	3, l_ds0f-table, r_ds0f-table
 	.long	0x06,0,0
+	.word	2, l_dws-table, r_dws-table
+	.long	0x00100000,0x02
+	.word	2, l_dwsn-table, r_dwsn-table
+	.long	0x00100000,0x02
+	.word	2, l_dwok-table, r_dwok-table
+	.long	0xfffefff2,0x08
+	.word	2, l_dwu-table, r_dwu-table
+	.long	0x00100000,0x02
+	.word	1, l_dw0-table, r_dw0-table
+	.long	5
+	.word	3, l_dw0f-table, r_dw0f-table
+	.long	0x04,0,0
 	.word	1, l_traps-table, traps-table
-	.long	1000
+	.long	1500
 	.word	1, l_btst-table, r_btst-table
 	.long	0
 	.word	1, l_bchg-table, r_bchg-table
@@ -381,6 +455,12 @@ r_du0:	.long	0,0,0
 r_du0f:	.long	0,0,0
 r_ds0:	.long	0,0
 r_ds0f:	.long	0,0,0
+r_dws:	.long	0,0
+r_dwsn:	.long	0,0
+r_dwok:	.long	0,0
+r_dwu:	.long	0,0
+r_dw0:	.long	0
+r_dw0f:	.long	0,0,0
 r_btst:	.long	0
 r_bchg:	.long	0
 r_movem: .long	0
@@ -401,6 +481,12 @@ l_du0:	.asciz	"DIVUL /0 Dq,Dr,d3:           "
 l_du0f:	.asciz	"DIVUL /0 CCR,PC,IA (040:02): "
 l_ds0:	.asciz	"DIVSL /0 Dq,Dr:              "
 l_ds0f:	.asciz	"DIVSL /0 CCR,PC,IA (040:02): "
+l_dws:	.asciz	"DIVS.W ovf Dn,CCR (040:06):  "
+l_dwsn:	.asciz	"  after MOVEQ #-1 (040:0A):  "
+l_dwok:	.asciz	"DIVS.W -100/7 Dn,CCR:        "
+l_dwu:	.asciz	"DIVU.W ovf Dn,CCR (040:06):  "
+l_dw0:	.asciz	"DIVS.W /0 Dn:                "
+l_dw0f:	.asciz	"DIVS.W /0 CCR,PC,IA (040:0A):"
 l_traps: .asciz	"Divide-by-zero traps taken:  "
 l_btst:	.asciz	"BTST nf, C lost (passes):    "
 l_bchg:	.asciz	"BCHG nf, C lost (passes):    "

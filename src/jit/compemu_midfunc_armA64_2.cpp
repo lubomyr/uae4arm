@@ -3169,6 +3169,11 @@ MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
 	int init_regs_used = 0;
 	int targetIsReg;
 	int s_is_d;
+	/* The 68040/060 keep some flags: from FLAGTMP, where gencomp puts them with
+	   save_flags(). Loaded before any branch, so that it is on every path. */
+	int oldflags = -1;
+	if (currprefs.cpu_model >= 68040)
+		oldflags = readreg(FLAGTMP);
 	if (isconst(s) && (uae_u16)live.state[s].val != 0) {
 		uae_u16 tmp = (uae_u16)live.state[s].val;
 		d = rmw(d);
@@ -3198,9 +3203,7 @@ MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
 			TBZ_wii(d, 31, 2);
 			MOV_wish(REG_WORK1, 0x9000, 16); // Set V and N (if d < 0)
 		} else if (currprefs.cpu_model >= 68040) {
-			int saved_flags = readreg(FLAGTMP);
-			MOV_ww(REG_WORK1, saved_flags);
-			unlock2(saved_flags);
+			MOV_ww(REG_WORK1, oldflags);
 			CLEAR_xxCflag(REG_WORK1, REG_WORK1);
 		} else {
 			// 68000/010
@@ -3222,9 +3225,7 @@ MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
 	// Overflow: V set, C cleared; N/Z depend on CPU model (setdivuflags()).
 	if (currprefs.cpu_model >= 68040) {
 		// V set, C cleared, N and Z unchanged
-		int saved_flags = readreg(FLAGTMP);
-		MOV_ww(REG_WORK1, saved_flags);
-		unlock2(saved_flags);
+		MOV_ww(REG_WORK1, oldflags);
 		SET_xxVflag(REG_WORK1, REG_WORK1);
 		CLEAR_xxCflag(REG_WORK1, REG_WORK1);
 	} else if (currprefs.cpu_model >= 68020) {
@@ -3258,6 +3259,8 @@ MIDFUNC(2,jff_DIVU,(RW4 d, RR4 s))
 	// end_of_op
 	write_jmp_target(branch_ov_end, (uintptr)get_target());
 	flags_carry_inverted = false;
+	if (oldflags >= 0)
+		unlock2(oldflags);
 	if (init_regs_used) {
 		write_jmp_target(branchadd, (uintptr)get_target());
 		EXIT_REGS(d, s);
@@ -3350,6 +3353,11 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 	int targetIsReg;
 	int s_is_d;
 	uae_s16 tmp;
+	/* The 68040/060 keep some flags: from FLAGTMP, where gencomp puts them with
+	   save_flags(). Loaded before any branch, so that it is on every path. */
+	int oldflags = -1;
+	if (currprefs.cpu_model >= 68040)
+		oldflags = readreg(FLAGTMP);
 	if (isconst(s) && (uae_s16)live.state[s].val != 0) {
 		tmp = (uae_s16)live.state[s].val;
 		d = rmw(d);
@@ -3377,7 +3385,7 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 		if (currprefs.cpu_model == 68020 || currprefs.cpu_model == 68030) {
 			MOV_wish(REG_WORK1, 0x4000, 16); // Set Z
 		} else if (currprefs.cpu_model >= 68040) {
-			MRS_NZCV_x(REG_WORK1);
+			MOV_ww(REG_WORK1, oldflags);
 			CLEAR_xxCflag(REG_WORK1, REG_WORK1);
 		} else {
 			// 68000/010
@@ -3405,7 +3413,7 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 	// Overflow: V set, C cleared; N/Z depend on CPU model (setdivsflags()).
 	if (currprefs.cpu_model >= 68040) {
 		// V set, C cleared, N and Z unchanged
-		MRS_NZCV_x(REG_WORK1);
+		MOV_ww(REG_WORK1, oldflags);
 		SET_xxVflag(REG_WORK1, REG_WORK1);
 		CLEAR_xxCflag(REG_WORK1, REG_WORK1);
 		MSR_NZCV_x(REG_WORK1);
@@ -3459,6 +3467,8 @@ MIDFUNC(2,jff_DIVS,(RW4 d, RR4 s))
 	// end_of_op
 	write_jmp_target(branch_ov_end, (uintptr)get_target());
 	flags_carry_inverted = false;
+	if (oldflags >= 0)
+		unlock2(oldflags);
 	if (init_regs_used) {
 		write_jmp_target(branchadd, (uintptr)get_target());
 		EXIT_REGS(d, s);

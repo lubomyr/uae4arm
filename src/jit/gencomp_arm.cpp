@@ -1592,6 +1592,9 @@ static void gen_divu(uae_u32 opcode, struct instr *curi, char* ssize) {
 static void gen_divs(uae_u32 opcode, struct instr *curi, char* ssize) {
   (void)opcode;
   (void)ssize;
+	/* As for DIVU: the 68040/060 keep flags on overflow and division by zero */
+	if (!noflags)
+		comprintf("\t save_flags();\n");
   comprintf("\t dont_care_flags();\n");
   genamode_new(curi->smode, "srcreg", sz_word, "src", 1, 0, 0);
   genamode_post(curi->smode, "srcreg", sz_word, "src", 1, 0);
