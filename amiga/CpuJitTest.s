@@ -43,6 +43,14 @@
 |   before) used it as unsigned and wrote some $1FFFFFFC bytes away: run
 |   this one only on a fixed build.
 |
+| EXT.W, BFINS and SUBA.W (from the comparison with Amiberry 8.6.1):
+| - EXT.W of a constant lost the upper word of the register;
+| - BFINS Dn,Dn with a field that wraps around read its source after it had
+|   changed it (ARM64);
+| - after such a BFINS, and a SUBA.W that passes $FFFFFFFF, the host register
+|   had bits above bit 31, and used as an address it crashed uae4arm (ARM64):
+|   run these two only on a fixed build.
+|
 | Block checksum (Amiberry b211a9f69, written anew): it was a sum and an
 | xor of the code longwords, so two of them changing places went unseen
 | and the old compiled code kept running after CacheClearU. Runs code until
@@ -244,6 +252,62 @@ divw0n:	lea	r_dw0(%pc),%a0
 	andi.l	#0xffffff00,%d0
 	lea	r_movem(%pc),%a0
 	move.l	%d0,(%a0)
+| EXT.W of a constant: the upper word stays
+	move.l	#0x123400f0,%d0
+	move.w	#0,%ccr
+	ext.w	%d0
+	move.w	%ccr,%d4
+	andi.l	#0xff,%d4
+	lea	r_extw(%pc),%a0
+	move.l	%d0,(%a0)+
+	move.l	%d4,(%a0)
+
+| BFINS into its own source, the field wraps around: without flags, with
+	lea	v_bfw(%pc),%a0
+	move.l	(%a0),%d0
+	bfins	%d0,%d0{#28:#8}
+	lea	r_bfw(%pc),%a0
+	move.l	%d0,(%a0)+
+	lea	v_bfw(%pc),%a1
+	move.l	(%a1),%d0
+	move.w	#0,%ccr
+	bfins	%d0,%d0{#28:#8}
+	move.w	%ccr,%d4
+	andi.l	#0xff,%d4
+	move.l	%d0,(%a0)+
+	move.l	%d4,(%a0)
+
+| A wrapping BFINS makes a pointer, inserting what is there already
+	lea	v_ptr(%pc),%a0
+	move.l	%a0,%d0
+	andi.l	#0x0f,%d0
+	bne.s	1f
+	addq.l	#4,%a0			| the low digit must not be 0
+1:	move.l	%a0,%d0
+	move.l	%d0,%d2
+	rol.l	#4,%d2			| low byte: low digit, high digit
+	lsl.l	#4,%d0
+	andi.l	#0xf0,%d0
+	andi.l	#0x0f,%d2
+	or.l	%d0,%d2
+	move.l	%a0,%d0
+	bfins	%d2,%d0{#28:#8}
+	movea.l	%d0,%a1
+	move.l	(%a1),%d3
+	lea	r_bfp(%pc),%a0
+	move.l	%d3,(%a0)
+
+| SUBA.W past $FFFFFFFF: -4 - (-8) = 4, where ExecBase is
+	lea	v_suba(%pc),%a0
+	movea.l	(%a0)+,%a1
+	move.w	(%a0),%d0
+	suba.w	%d0,%a1
+	move.l	(%a1),%d3
+	sub.l	4,%d3
+	lea	r_suba(%pc),%a0
+	move.l	%d3,(%a0)+
+	move.l	%a1,(%a0)
+
 | BFINS with the offset -8 in a register known to the compiler
 	lea	r_bfins+4(%pc),%a0
 	move.l	#0x11223344,-4(%a0)
@@ -442,6 +506,14 @@ table:
 	.long	0
 	.word	1, l_movem-table, r_movem-table
 	.long	0xffff8000
+	.word	2, l_extw-table, r_extw-table
+	.long	0x1234fff0,0x08
+	.word	3, l_bfw-table, r_bfw-table
+	.long	0x82345677,0x82345677,0x00
+	.word	1, l_bfp-table, r_bfp-table
+	.long	0x55aa1234
+	.word	2, l_suba-table, r_suba-table
+	.long	0,4
 	.word	2, l_bfins-table, r_bfins-table
 	.long	0x112233a5,0x55667788
 	.word	2, l_swap-table, r_swap-table
@@ -464,6 +536,14 @@ r_dw0f:	.long	0,0,0
 r_btst:	.long	0
 r_bchg:	.long	0
 r_movem: .long	0
+v_bfw:	.long	0x12345678
+v_ptr:	.long	0x55aa1234,0x55aa1234
+v_suba:	.long	-4
+	.word	-8,0
+r_extw:	.long	0,0
+r_bfw:	.long	0,0,0
+r_bfp:	.long	0
+r_suba:	.long	0,0
 r_bfins: .long	0,0
 r_swap:	.long	0,0
 	.balign	4
@@ -491,6 +571,10 @@ l_traps: .asciz	"Divide-by-zero traps taken:  "
 l_btst:	.asciz	"BTST nf, C lost (passes):    "
 l_bchg:	.asciz	"BCHG nf, C lost (passes):    "
 l_movem: .asciz	"MOVEM.W CIA sign extend:     "
+l_extw:	.asciz	"EXT.W const Dn,CCR:          "
+l_bfw:	.asciz	"BFINS wrap nf,Dn,CCR:        "
+l_bfp:	.asciz	"BFINS wrap ptr (fixed only): "
+l_suba:	.asciz	"SUBA.W wrap (fixed only):    "
 l_bfins: .asciz	"BFINS offset -8 (fixed only):"
 l_swap:	.asciz	"Code longwords swapped:      "
 	.even

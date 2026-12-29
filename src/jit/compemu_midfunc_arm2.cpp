@@ -3769,14 +3769,9 @@ MENDFUNC(1,jff_EXT_b,(RW4 d))
 
 MIDFUNC(1,jff_EXT_w,(RW4 d))
 {
-	if (isconst(d)) {
-    uae_u8 tmp = (uae_u8)live.state[d].val;
-	  d = writereg(d);
-		SIGNED8_IMM_2_REG(REG_WORK1, tmp);
-	} else {
-		d = rmw(d);
-	  SIGNED8_REG_2_REG(REG_WORK1, d);
-	}
+	// rmw() also for a constant: the upper word is kept
+	d = rmw(d);
+	SIGNED8_REG_2_REG(REG_WORK1, d);
 
 	MSR_CPSRf_i(0);
 	TST_rr(REG_WORK1, REG_WORK1);

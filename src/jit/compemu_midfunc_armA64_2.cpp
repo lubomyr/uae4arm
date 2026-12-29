@@ -2002,9 +2002,15 @@ MIDFUNC(4,jnf_BFINS_ii,(RW4 d, RR4 s, IM8 offs, IM8 width))
 {
 	INIT_REGS_l(d,s);
 
-  BFI_wwii(d, s, (32 - offs - width), width);
-  if(32 - offs - width < 0)
-    BFI_xxii(d, s, (64 - offs - width), width);
+  if(32 - offs - width < 0) {
+    // The field wraps around. s may be d, which the first BFI changes
+    MOV_ww(REG_WORK1, s);
+    BFI_wwii(d, REG_WORK1, (32 - offs - width), width);
+    BFI_xxii(d, REG_WORK1, (64 - offs - width), width);
+    MOV_ww(d, d); // Clean upper 32 bits, d may be used as an address
+  } else {
+    BFI_wwii(d, s, (32 - offs - width), width);
+  }
     
 	EXIT_REGS(d,s);
 }
@@ -2016,8 +2022,10 @@ MIDFUNC(4,jff_BFINS_ii,(RW4 d, RR4 s, IM8 offs, IM8 width))
 
   SBFX_wwii(REG_WORK1, s, 0, width);
   BFI_wwii(d, REG_WORK1, (32 - offs - width), width);
-  if(32 - offs - width < 0)
+  if(32 - offs - width < 0) {
     BFI_xxii(d, REG_WORK1, (64 - offs - width), width);
+    MOV_ww(d, d); // Clean upper 32 bits, d may be used as an address
+  }
   TST_ww(REG_WORK1, REG_WORK1);
 
   flags_carry_inverted = false;
@@ -3978,14 +3986,9 @@ MENDFUNC(1,jff_EXT_b,(RW4 d))
 
 MIDFUNC(1,jff_EXT_w,(RW4 d))
 {
-	if (isconst(d)) {
-    uae_u8 tmp = (uae_u8)live.state[d].val;
-	  d = writereg(d);
-		SIGNED8_IMM_2_REG(REG_WORK1, tmp);
-	} else {
-    d = rmw(d);
-    SIGNED8_REG_2_REG(REG_WORK1, d);
-  }
+	// rmw() also for a constant: the upper word is kept
+	d = rmw(d);
+	SIGNED8_REG_2_REG(REG_WORK1, d);
 
 	TST_ww(REG_WORK1, REG_WORK1);
 	BFI_xxii(d, REG_WORK1, 0, 16);
