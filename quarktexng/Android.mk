@@ -14,7 +14,7 @@ LOCAL_C_INCLUDES := $(LOCAL_PATH)/src/host/gles $(LOCAL_PATH)/src/gl
 LOCAL_CPPFLAGS := -O2 -std=c++11 -Wall
 
 LOCAL_SRC_FILES := src/host/quarktex.cpp src/host/gldecode.cpp src/host/ogles2.cpp src/host/w3d.cpp src/host/ffp.cpp \
-	src/host/gl3.cpp src/host/present.cpp src/host/gles.cpp
+	src/host/gl3.cpp src/host/present.cpp src/host/astc.cpp src/host/gles.cpp
 
 LOCAL_LDLIBS := -lEGL -lGLESv3
 

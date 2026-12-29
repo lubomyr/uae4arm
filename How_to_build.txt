@@ -74,8 +74,8 @@ uaenative.library then finds no host library for QuarkTex, and the rest works
 as ever.
 
 uaenative.library (Misc in the menu) lets QuarkTex NG's Amiga libraries draw
-3D with the GPU. Its host library is QuarkTex NG 1.2 beta 2
-(github.com/Sdursun/QuarkTexNG, commit 85bce3b) with the changes for Linux
+3D with the GPU. Its host library is QuarkTex NG 1.2
+(github.com/Sdursun/QuarkTexNG, tag v1.2) with the changes for Linux
 and Android in quarktexng/ of this repository. On Android it is two
 libraries: one for ogles2.library, ogles3.library and Warp3D.library on
 OpenGL ES 3, and one for QuarkTex's minigl.library and agl.library on gl4es.
@@ -85,7 +85,7 @@ mkdir quarktexng
 cd quarktexng
 git clone https://github.com/Sdursun/QuarkTexNG src
 cd src
-git checkout 85bce3b
+git checkout v1.2
 patch -p1 < ../../application/uae4arm/quarktexng/quarktexng.patch
 cd ..
 cp ../application/uae4arm/quarktexng/Android.mk .
@@ -94,7 +94,7 @@ cd gl4es
 git checkout bc4314d8
 
 The Amiga libraries must be of the same version as the host library: those
-of QuarkTex NG 1.2 beta 2 (Libs of QuarkTexNG.lha on the project's GitHub
+of QuarkTex NG 1.2 (Libs of QuarkTexNG.lha on the project's GitHub
 releases page).
 
 
@@ -136,9 +136,10 @@ Notes
       g++ -shared -fPIC -O2 -std=c++11 -Igl -o quarktexng-linux-x86-64.so \
           host/quarktex.cpp host/gldecode.cpp host/w3d.cpp host/mgl.cpp \
           host/ogles2.cpp host/ffp.cpp host/gl3.cpp host/present.cpp \
+          host/upscale.cpp host/astc.cpp \
           -lEGL -lGL -lGLU
 - Changes to QuarkTex NG's host belong in quarktexng/quarktexng.patch: a git
-  diff against commit 85bce3b of its repository (step 7).
+  diff against tag v1.2 of its repository (step 7).
 - amiga/build.sh builds the Amiga tools (AndroidPlay, AndroidBrowser,
   AndroidView, HostPlay, HostBrowser, and HostView from HostPlay.s with
   HOSTVIEW set) into amigaApps/HostApps/ and amigaApps/AndroidFloatingApps/,
