@@ -2263,6 +2263,22 @@ STATIC_INLINE unsigned int get_opcode_cft_map(unsigned int f)
 }
 #define DO_GET_OPCODE(a) (get_opcode_cft_map((uae_u16)*(a)))
 
+/* Must compiled code for this instruction set regs.fpu_state, as
+   fpuop_arithmetic() and maybe_idle_state() do in the interpreter?
+   Ported from Amiberry c5466b905 (#2948), 2026-12-25. */
+static bool jit_sets_fpu_state(uae_u32 op)
+{
+  switch (table68k[op].mnemo) {
+    case i_FPP:
+      return true;
+    case i_FBcc:
+    case i_FScc:
+      return currprefs.fpu_model == 68881 || currprefs.fpu_model == 68882;
+    default:
+      return false;
+  }
+}
+
 void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
 {
   if (cache_enabled && compiled_code && currprefs.cpu_model >= 68020) {
@@ -2357,6 +2373,7 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
       comp_pc_p = (uae_u8*)pc_hist[0].location;
       init_comp();
       was_comp = 1;
+      bool fpu_state_set = false;
 
       for (i = 0; i < blocklen && get_target() < MAX_COMPILE_PTR; i++) {
         may_raise_exception = false;
@@ -2384,7 +2401,14 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
             init_comp();
           }
           was_comp = 1;
-            
+
+          /* Otherwise FSAVE stores a null frame, and the OS loses FP0-FP7 at a
+             task switch. Once per block, and again after an interpreted
+             instruction: FRESTORE may clear it. */
+          if (!fpu_state_set && jit_sets_fpu_state(opcode)) {
+            mov_l_mi((uintptr)&regs.fpu_state, 1);
+            fpu_state_set = true;
+          }
           comptbl[opcode](opcode);
           freescratch();
           if (!(liveflags[i + 1] & FLAG_CZNV)) {
@@ -2398,6 +2422,7 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
             flush(1);
             was_comp = 0;
           }
+          fpu_state_set = false;
           compemu_raw_mov_l_ri(REG_PAR1, (uae_u32)opcode);
           compemu_raw_mov_l_rr(REG_PAR2, R_REGSTRUCT);
           compemu_raw_set_pc_i((uintptr)pc_hist[i].location);
