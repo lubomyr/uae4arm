@@ -7726,6 +7726,12 @@ void filesys_install (void)
   org (loop);
 
 	create_ks12_boot();
+	create_68060_nofpu();
+}
+
+uaecptr filesys_get_entry_slot(int index)
+{
+	return bootrom_start + bootrom_header + index * 4 - 4;
 }
 
 uaecptr filesys_get_entry(int index)

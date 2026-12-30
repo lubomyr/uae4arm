@@ -1869,6 +1869,7 @@ static void m68k_reset (bool hardreset)
 	/* 68060 FPU is not compatible with 68040,
 	 * 68060 accelerators' boot ROM disables the FPU
 	 */
+	update_68060_nofpu();
 	regs.pcr = 0;
 	if (currprefs.cpu_model == 68060) {
 		regs.pcr = currprefs.fpu_model == 68060 ? MC68060_PCR : MC68EC060_PCR;

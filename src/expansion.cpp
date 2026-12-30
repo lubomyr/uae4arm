@@ -1249,6 +1249,49 @@ static void set_ks12_boot_hack(void)
 	org(old);
 }
 
+// 68060 FPU disable ROM code. Kickstart 3.1 takes the 68060 FPU for a 68040
+// one and never gets past its boot, so a 68060 board's ROM switches the FPU off
+// and 68060.library switches it on again. Kickstart calls $f00002 at reset if
+// the word at $f00000 is $1111, with the return address in A5.
+static uae_u16 nofpu_branch;
+
+void create_68060_nofpu(void)
+{
+	nofpu_branch = 0;
+	uaecptr code = here();
+	if ((code & 0xffff0000) != 0x00f00000)
+		return;
+	// Offset 12 in the table of filesys.asm, not used here. WinUAE has the code
+	// itself in filesys.asm; this way nothing in the ROM moves (savestates).
+	uaecptr slot = filesys_get_entry_slot(12);
+	if (slot < 0xf00004 || slot - 0xf00004 > 126)
+		return;
+	if (dbg(slot) || dbg(slot + 1) || dbg(slot + 2) || dbg(slot + 3) || dbg(0xf00000) || dbg(0xf00001) || dbg(0xf00002) || dbg(0xf00003))
+		return;
+	align(2);
+	code = here();
+	dl(0x4e7a0808);	// movec pcr,d0
+	dl(0x08c00001);	// bset #1,d0
+	dl(0x4e7b0808);	// movec d0,pcr
+	dw(0x4ed5);		// jmp (a5)
+	uaecptr end = here();
+	org(slot);
+	dw(0x6000);		// bra.w code
+	dw(code - (slot + 2));
+	org(end);
+	nofpu_branch = 0x6000 + (slot - 0xf00004); // bra.b slot
+}
+
+// At every CPU reset: the ROM is built once, but the CPU can change in the menu.
+void update_68060_nofpu(void)
+{
+	uae_u8 *rom = rtarea_bank.baseaddr;
+	if (!rom || rtarea_base != 0xf00000 || !nofpu_branch)
+		return;
+	bool on = currprefs.cpu_model == 68060 && currprefs.fpu_model != 0;
+	put_long_host(rom, on ? 0x11110000 | nofpu_branch : 0);
+}
+
 void create_ks12_boot(void)
 {
 	// KS 1.2 boot resident
